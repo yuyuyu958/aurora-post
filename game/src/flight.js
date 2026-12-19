@@ -187,7 +187,8 @@
     if (state.onGround) {
       // ================= GROUND ROLL: take-off, taxi, landing rollout =================
       let gs = state.groundSpeed;
-      if (gs > 1.2) state.yaw += (input.yaw || 0) * 0.5 * U.clamp(gs / 12, 0.2, 1) * dt;
+      // nose-wheel steering: Q/E rudder, and left/right (incl. A/D) also steer the aircraft along the ground
+      if (gs > 1.2) state.yaw += ((input.yaw || 0) + (input.roll || 0) * 0.8) * 0.5 * U.clamp(gs / 12, 0.2, 1) * dt;
       const rotTarget = (!state.landed && gs > 22 && input.pitch > 0.15) ? 0.10 : 0;
       state.pitch += (rotTarget - state.pitch) * (1 - Math.exp(-dt * 3));
       state.roll *= Math.exp(-dt * 6);
@@ -227,8 +228,14 @@
       state.overspeed = speed > 97;
       if (state.overspeed) state.damage = Math.min(100, state.damage + 2.5 * dt);
       const eff = U.clamp(speed / 38, 0.25, 1.12) * (state.stall ? 0.4 : 1);
-      // pilot controls
-      state.pitch += (input.pitch || 0) * 0.82 * eff * dt;
+      // pilot controls: positive pitch-up authority eases toward a speed-dependent climb ceiling, so holding Up/W
+      // from the runway (which also feeds throttle) settles into a safe arcade climb instead of a stall loop
+      let pRate = (input.pitch || 0) * 0.82 * eff;
+      if (pRate > 0) {
+        const pitchCeil = 0.28 + U.clamp((speed - 35) / 50, 0, 1) * 0.26; // ~16° just after liftoff, ~31° at high speed
+        pRate *= U.clamp((pitchCeil - state.pitch) / 0.10, 0, 1);
+      }
+      state.pitch += pRate * dt;
       state.roll += (input.roll || 0) * 1.95 * eff * dt;
       if (Math.abs(input.roll || 0) < 0.05) state.roll *= Math.exp(-dt * 0.32);
       if (state.turb > 0.02) {

@@ -266,18 +266,21 @@
     } else if (objKind === 'drop') {
       if (G.dropRequested) {
         G.dropRequested = false;
-        const dh = Math.hypot(it.x - f.x, it.z - f.z), agl = f.agl;
-        if (agl <= 95 && dh <= it.r && !f.onGround) {
-          M.dropsOk++; const bull = dh <= 45; if (bull) M.dropsBull++;
-          M.dropAcc.push({ dh, agl, bull });
-          const gy = T.groundAt(f.x, f.z);
-          M.dropPod = { x: f.x, y: f.y - 2.2, z: f.z, vy: 1.5, t: 0, gy, tx: it.x, tz: it.z, sx: f.x, sz: f.z, landY: T.groundAt(it.x, it.z) };
-          MS.event(M, 'good', bull ? 'ev.dropBull' : 'ev.dropOk', { d: Math.round(dh) });
-          G.toast(bull ? 'ring' : 'ok');
-          M.idx++;
-          if (M.items[M.idx].type === 'land') { MS.towerMsg(M, M.destAp); }
-        } else {
-          MS.event(M, 'warn', 'ev.dropMiss'); G.toast('warn');
+        // Space on the ground is the takeoff assist: it must never release mail or log a missed drop
+        if (!f.onGround) {
+          const dh = Math.hypot(it.x - f.x, it.z - f.z), agl = f.agl;
+          if (agl <= 95 && dh <= it.r) {
+            M.dropsOk++; const bull = dh <= 45; if (bull) M.dropsBull++;
+            M.dropAcc.push({ dh, agl, bull });
+            const gy = T.groundAt(f.x, f.z);
+            M.dropPod = { x: f.x, y: f.y - 2.2, z: f.z, vy: 1.5, t: 0, gy, tx: it.x, tz: it.z, sx: f.x, sz: f.z, landY: T.groundAt(it.x, it.z) };
+            MS.event(M, 'good', bull ? 'ev.dropBull' : 'ev.dropOk', { d: Math.round(dh) });
+            G.toast(bull ? 'ring' : 'ok');
+            M.idx++;
+            if (M.items[M.idx].type === 'land') { MS.towerMsg(M, M.destAp); }
+          } else {
+            MS.event(M, 'warn', 'ev.dropMiss'); G.toast('warn');
+          }
         }
       }
     } else if (objKind === 'land') {

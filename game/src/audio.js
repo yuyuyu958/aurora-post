@@ -65,7 +65,7 @@
     horn.o.frequency.setTargetAtTime(500 + Math.sin(t * 30) * 25, t, 0.05);
     const alert = g.alertPulse > 0 ? 1 : 0;
     alertGain.gain.setTargetAtTime(alert * 0.06, t, 0.03);
-    alertOsc.frequency.setTargetAtTime(880 + (g.alertHi ? 180 : 0), t, 0.02);
+    alertOsc.o.frequency.setTargetAtTime(880 + (g.alertHi ? 180 : 0), t, 0.02);
   };
 
   // One-shot effects: 'ok' chime, 'warn' double beep, 'ring' sparkle, 'drop' thud, 'crash' boom, 'click' UI tick.

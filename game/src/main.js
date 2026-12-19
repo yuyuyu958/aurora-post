@@ -154,7 +154,8 @@
         else if (code === 'KeyG') AP.Flight.toggleGear(G.flight);
         else if (code === 'KeyM') G.bigMap = !G.bigMap;
         else if (code === 'KeyV') { if (AP.Mission.divert(G)) AP.Audio.blip('warn'); }
-        else if (code === 'Space') { G.dropRequested = true; }
+        // Space in the air queues a mail drop; on the ground it is only the held takeoff assist (never a drop)
+        else if (code === 'Space') { if (G.flight && !G.flight.onGround && !G.flight.crashed) G.dropRequested = true; }
         break;
       case 'paused':
         if (code === 'KeyP') G.state = 'flight';
@@ -213,14 +214,21 @@
     hudc.addEventListener('pointercancel', () => { G.drag = null; });
     hudc.addEventListener('contextmenu', e => e.preventDefault());
   }
-  function readCtl() {
-    const c = G.ctl;
-    c.pitch = ((K.ArrowUp || K.KeyW) ? 1 : 0) - ((K.ArrowDown || K.KeyS) ? 1 : 0);
+  // Translate held keys into control axes (pure, so headless tests can exercise the real mapping).
+  // Arcade-friendly scheme: Up/W pitches up AND opens the throttle, Down/S pitches down AND eases the throttle,
+  // and holding Space on the ground before liftoff is a takeoff assist (throttle up + pitch up). Shift/Ctrl
+  // still work as throttle-only keys, Q/E stay rudder, and left/right (incl. A/D) roll in the air or steer on the ground.
+  AP.applyControls = function (c, K, f) {
+    const up = !!(K.ArrowUp || K.KeyW), down = !!(K.ArrowDown || K.KeyS);
+    const assist = !!K.Space && !!f && f.onGround && !f.landed;
+    c.pitch = (up ? 1 : 0) - (down ? 1 : 0);
     c.roll = ((K.ArrowRight || K.KeyD) ? 1 : 0) - ((K.ArrowLeft || K.KeyA) ? 1 : 0);
     c.yaw = (K.KeyE ? 1 : 0) - (K.KeyQ ? 1 : 0);
-    c.throttle = ((K.ShiftLeft || K.ShiftRight) ? 1 : 0) - ((K.ControlLeft || K.ControlRight) ? 1 : 0);
+    c.throttle = ((K.ShiftLeft || K.ShiftRight || up || assist) ? 1 : 0) - ((K.ControlLeft || K.ControlRight || down) ? 1 : 0);
+    if (assist) { c.throttle = 1; c.pitch = 1; }
     c.brake = !!K.KeyB;
-  }
+  };
+  function readCtl() { AP.applyControls(G.ctl, K, G.flight); }
 
   // ---------------- Cameras ----------------
   function camTitle() {

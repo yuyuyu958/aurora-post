@@ -7,7 +7,7 @@
 (function (AP) {
   const U = AP.U, D = AP.DATA, C = AP.C, UI = AP.UI, L = AP.L, FONT = AP.font;
   const S = AP.Screens = {};
-  const CTL_STRIP = [['↑↓', 'ctl.pitch'], ['←→', 'ctl.roll'], ['Q E', 'ctl.rudder'], ['SHIFT CTRL', 'ctl.throttle'], ['F', 'ctl.flaps'], ['G', 'ctl.gear'], ['B', 'ctl.brake'], ['C', 'ctl.camera'], ['M', 'ctl.map'], ['P', 'ctl.pause'], ['L', 'ctl.lang']];
+  const CTL_STRIP = [['↑↓ WS', 'ctl.pitch'], ['←→ AD', 'ctl.roll'], ['Q E', 'ctl.rudder'], ['SPACE', 'ctl.assist'], ['SHIFT CTRL', 'ctl.throttle'], ['F', 'ctl.flaps'], ['G', 'ctl.gear'], ['B', 'ctl.brake'], ['C', 'ctl.camera'], ['M', 'ctl.map'], ['P', 'ctl.pause'], ['L', 'ctl.lang']];
 
   // Word/CJK-aware wrapping; returns the y after the last drawn line.
   UI.wrap = function (ctx, text, x, y, maxW, font, color, lh, maxLines) {
@@ -39,7 +39,7 @@
     CTL_STRIP.forEach(it => {
       x += UI.keycap(ctx, x, y, it[0], { h: 20 });
       const lab = L(it[1]), f = FONT(700, 10.5);
-      UI.text(ctx, lab, x, y + 14, f, 'rgba(247,239,226,0.82)', 'left'); x += UI.tw(ctx, lab, f) + 15;
+      UI.text(ctx, lab, x, y + 14, f, 'rgba(247,239,226,0.82)', 'left'); x += UI.tw(ctx, lab, f) + 11;
     });
     UI.text(ctx, 'N ' + L(g.audio.on ? 'ui.sndOn' : 'ui.sndOff'), 1244, y + 14, FONT(700, 10.5), C.teal, 'right');
   };
@@ -275,7 +275,7 @@
     UI.text(ctx, AP.D(g.contract.name) + '  ·  ' + U.fmtTime(g.mission.time) + '  ·  ' + U.fmtTimeT(g.contract.par), 640, 164, FONT(700, 13), C.teal, 'center');
     ctx.fillStyle = 'rgba(255,179,71,0.28)'; ctx.fillRect(290, 178, 700, 1);
     UI.text(ctx, L('ps.controls'), 300, 204, FONT(700, 11.5), C.teal, 'left');
-    const items = [['↑ ↓ / W S', 'ctl.pitch'], ['← → / A D', 'ctl.roll'], ['Q / E', 'ctl.rudder'], ['SHIFT / CTRL', 'ctl.throttle'], ['F', 'ctl.flaps'], ['G', 'ctl.gear'], ['B', 'ctl.brake'], ['SPACE', 'ctl.drop'], ['V', 'ctl.divert'], ['C', 'ctl.camera'], ['M', 'ctl.map'], ['MOUSE', 'ctl.look']];
+    const items = [['↑ ↓ / W S', 'ctl.pitch'], ['← → / A D', 'ctl.roll'], ['Q / E', 'ctl.rudder'], ['SHIFT / CTRL', 'ctl.throttle'], ['F', 'ctl.flaps'], ['G', 'ctl.gear'], ['B', 'ctl.brake'], ['SPACE', 'ctl.assistDrop'], ['V', 'ctl.divert'], ['C', 'ctl.camera'], ['M', 'ctl.map'], ['MOUSE', 'ctl.look']];
     items.forEach((it, i) => {
       const col = i % 2, row = Math.floor(i / 2), x = 300 + col * 352, y = 222 + row * 34;
       UI.keycap(ctx, x, y, it[0], { fs: 11.5, h: 24 }); UI.text(ctx, L(it[1]), x + 122, y + 17, FONT(700, 14), C.cream, 'left');
