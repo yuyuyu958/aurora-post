@@ -1,8 +1,6 @@
-<p align="center">
-  <a href="https://make.fun/bounty/best-flight-game-20261219-1200"><img src="https://make.fun/badge/best-flight-game-20261219-1200.svg" alt="make.fun — best-flight-game-20261219-1200"></a>
-  <a href="https://make.fun/bounty/best-flight-game-20261219-1200"><img src="https://make.fun/badge/yuyuyu958/aurora-post/rank.svg" alt="make.fun rank — yuyuyu958/aurora-post"></a>
-  <a href="https://make.fun/bounty/best-flight-game-20261219-1200"><img src="https://make.fun/badge/yuyuyu958/aurora-post/reward.svg" alt="make.fun reward — yuyuyu958/aurora-post"></a>
-</p>
+[![make.fun 路 best-flight-game-20261219-1200](https://make.fun/badge/best-flight-game-20261219-1200.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
+[![rank](https://make.fun/badge/best-flight-game-20261219-1200/yuyuyu958/aurora-post/rank.svg)](https://make.fun/bounty/best-flight-game-20261219-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
+[![reward](https://make.fun/badge/best-flight-game-20261219-1200/yuyuyu958/aurora-post/reward.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 
 # AURORA POST — Night Mail over the Shattered Coast
 
