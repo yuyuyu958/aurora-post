@@ -1,0 +1,514 @@
+// AURORA POST — mission.js
+// Career profile & persistence, route/objective generation, in-flight mission direction (gates, drops,
+// landing clearance, bingo/divert, recorder), pay ledger + feats, and the staged screenshot sorties.
+// Exports: AP.Mission — newProfile/loadProfile/saveProfile, rankIndex/rankName, unlocked, apById, buildRoute,
+// initMeta, startSortie, update, finalize, divert, landingInfo, objective, event, stageTitle/stageFlight/stageLanding/stageDebrief.
+'use strict';
+(function (AP) {
+  const U = AP.U, M4 = AP.M, D = AP.DATA, T = AP.Terrain, F = AP.Flight;
+  const MS = {};
+  const SAVE_KEY = 'aurora-post-save-v1';
+  MS.SAVE_KEY = SAVE_KEY;
+
+  // ---------------- Profile ----------------
+  MS.newProfile = function () {
+    return {
+      money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0,
+      upgrades: { tanks: false, deice: false, engine: false, gear: false, lamps: false },
+      feats: [], done: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '' }, lang: 'en', sound: true
+    };
+  };
+  MS.loadProfile = function () {
+    try {
+      const raw = window.localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const p = JSON.parse(raw), d = MS.newProfile();
+        Object.assign(d, p); Object.assign(d.upgrades, p.upgrades || {}); Object.assign(d.stats, p.stats || {});
+        return d;
+      }
+    } catch (e) { /* storage unavailable: fresh career */ }
+    return MS.newProfile();
+  };
+  MS.saveProfile = function (p) { try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ } };
+
+  MS.rankIndex = function (xp) { let r = 0; for (let i = 0; i < D.RANKS.length; i++) if (xp >= D.RANKS[i].xp) r = i; return r; };
+  MS.rankName = function (xp) { return AP.D(D.RANKS[MS.rankIndex(xp)].name); };
+  MS.unlocked = function (p, i) { return i < p.unlocked; };
+  MS.apById = function (id) { for (let i = 0; i < D.AIRPORTS.length; i++) if (D.AIRPORTS[i].id === id) return D.AIRPORTS[i]; return D.AIRPORTS[0]; };
+  MS.contractDone = function (p, c) { return p.done.indexOf(c.id) >= 0; };
+
+  MS.nearestAirport = function (f) {
+    let best = D.AIRPORTS[0], bd = 1e12;
+    for (let i = 0; i < D.AIRPORTS.length; i++) {
+      const a = D.AIRPORTS[i], d = Math.hypot(f.x - a.x, f.z - a.z);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  };
+
+  // ---------------- Route builder: quadratic Bezier from departure to 1.5 km finals, bent away from storms ----------------
+  MS.buildRoute = function (c, idx) {
+    const from = MS.apById(c.from), to = MS.apById(c.to);
+    const p0 = { x: from.thrX + from.dirx * 760, z: from.thrZ + from.dirz * 760, y: from.elev + 118 };
+    const p2 = { x: to.thrX - to.dirx * 1500, z: to.thrZ - to.dirz * 1500, y: to.elev + 112 };
+    const mx = (p0.x + p2.x) / 2, mz = (p0.z + p2.z) / 2;
+    const ddx = p2.x - p0.x, ddz = p2.z - p0.z, L = Math.hypot(ddx, ddz) || 1;
+    const perp = [-ddz / L, ddx / L];
+    let bend = c.bend || 400;
+    // bend away from the storm centre if the default curve would cut through it
+    const sDot = (c.storm ? (c.storm.x - mx) * perp[0] + (c.storm.z - mz) * perp[1] : 0);
+    if (c.storm && ((bend > 0 && sDot > 0) || (bend < 0 && sDot < 0))) bend = -bend;
+    const ctrl = { x: mx + perp[0] * bend, z: mz + perp[1] * bend, y: Math.max(p0.y, p2.y) + 92 };
+    const curve = function (t) {
+      const a = (1 - t) * (1 - t), b = 2 * t * (1 - t), d = t * t;
+      return { x: a * p0.x + b * ctrl.x + d * p2.x, y: a * p0.y + b * ctrl.y + d * p2.y, z: a * p0.z + b * ctrl.z + d * p2.z };
+    };
+    const tangent = function (t) {
+      const x = 2 * (1 - t) * (ctrl.x - p0.x) + 2 * t * (p2.x - ctrl.x);
+      const z = 2 * (1 - t) * (ctrl.z - p0.z) + 2 * t * (p2.z - ctrl.z), l = Math.hypot(x, z) || 1;
+      return [x / l, z / l];
+    };
+    const drops = (c.drops || []).slice().sort((a, b) => a.t - b.t), m = drops.length + 1;
+    const counts = U.distribute(c.gates || 0, m), items = [];
+    for (let i = 0; i < m; i++) {
+      const a = i === 0 ? 0.1 : drops[i - 1].t + 0.075, b = i === m - 1 ? 0.94 : drops[i].t - 0.075;
+      for (let k = 0; k < counts[i]; k++) {
+        const t = counts[i] === 1 ? (a + b) / 2 : a + (b - a) * k / (counts[i] - 1);
+        const P = curve(t), tg = tangent(t);
+        const y = Math.max(P.y, T.groundAt(P.x, P.z) + 95, 72);
+        items.push({ type: 'ring', x: P.x, y, z: P.z, nx: tg[0], nz: tg[1], r: 40, t });
+      }
+      if (i < m - 1) {
+        const dr = drops[i], gy = T.groundAt(dr.x, dr.z);
+        items.push({ type: 'drop', x: dr.x, z: dr.z, gy, y: gy + 2, t: dr.t, r: 105 });
+      }
+    }
+    const land = { type: 'land', ap: to, x: to.thrX, z: to.thrZ, y: to.elev, t: 1 };
+    items.push(land);
+    const pts = [{ x: p0.x, z: p0.z }].concat(items.map(it => ({ x: it.x, z: it.z })));
+    let dist = 0; for (let i = 1; i < pts.length; i++) dist += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    return { items, from, to, p0, p2, ctrl, curve, tangent, distNM: dist / 1852, gatesTotal: items.filter(it => it.type === 'ring').length,
+      dropsTotal: items.filter(it => it.type === 'drop').length };
+  };
+  MS.meta = [];
+  MS.initMeta = function () {
+    MS.meta = D.CONTRACTS.map((c, i) => {
+      const r = MS.buildRoute(c, i);
+      // return leg + departure/approach dogleg estimate for the route board
+      return { distNM: Math.round((r.distNM + 1.9) * 10) / 10, gates: r.gatesTotal, drops: r.dropsTotal };
+    });
+  };
+
+  // ---------------- Sortie start ----------------
+  MS.startSortie = function (G, idx, opts) {
+    opts = opts || {};
+    const c = D.CONTRACTS[idx], from = MS.apById(c.from);
+    G.contractIdx = idx; G.contract = c;
+    const route = MS.buildRoute(c, idx);
+    const fuelLoad = opts.fuelLoad !== undefined ? opts.fuelLoad : G.profile.fuelLoad;
+    const damage = opts.damage !== undefined ? opts.damage : G.profile.damage;
+    G.flight = F.create(from, c, G.profile.upgrades, fuelLoad, damage);
+    G.flight.landingLight = true;
+    const M = {
+      idx: 0, items: route.items, route, time: 0, phase: 'route', landing: false, destAp: route.to,
+      diverted: false, landedOther: false, landedAp: null, nearest: null, nearRing: false,
+      ringsHit: 0, missCount: 0, dropsOk: 0, dropsBull: 0, dropAcc: [], dropPod: null,
+      towerAnnounced: false, samples: [], events: [], lastSample: 0, intro: 6.5, finalizeTimer: 0,
+      storm: c.storm ? { x: c.storm.x, z: c.storm.z, r: c.storm.r, intensity: c.storm.intensity, dx: c.storm.drift[0], dz: c.storm.drift[1] } : null,
+      startDamage: damage, staged: !!opts.staged, flags: { icePeak: false, iceShed: false, dropPod: null }, dropCooldown: 0,
+      totalGates: route.gatesTotal, dropNeeded: route.dropsTotal, iceHint: false
+    };
+    G.mission = M; G.flight.landingLight = true;
+    MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
+    MS.sample(M, G.flight, true);
+    G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase';
+    G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.rolloutDone = false; G.dropRequested = false;
+    return M;
+  };
+  MS.event = function (M, type, key, args) {
+    M.events.push({ t: M.time, type, key, args: args || {} });
+    if (M.events.length > 80) M.events.shift();
+  };
+  MS.sample = function (M, f, force) {
+    if (!force && M.samples.length > 0 && M.time - M.samples[M.samples.length - 1].t < 0.39) return;
+    M.samples.push({ t: M.time, x: f.x, z: f.z, altFt: f.y * 3.28084, spdKt: f.speed * 1.94384 });
+    if (M.samples.length > 1500) M.samples.splice(0, 100);
+  };
+  MS.towerMsg = function (M, ap) {
+    if (M.towerAnnounced) return;
+    M.towerAnnounced = true;
+    MS.event(M, 'info', 'ev.tower', { rwy: ap.rwyNum, ap: AP.D(ap.name) });
+  };
+
+  // Player-initiated divert (V): retarget the nearest lit strip and skip remaining gates.
+  MS.divert = function (G) {
+    const M = G.mission, f = G.flight;
+    if (!M || !f || f.crashed || f.landed || M.phase === 'done') return false;
+    const near = MS.nearestAirport(f);
+    if (M.diverted && M.destAp.id === near.id) return false;
+    M.diverted = true; M.destAp = near; M.towerAnnounced = false;
+    while (M.idx < M.items.length - 1) M.idx++;
+    M.landing = true;
+    MS.event(M, 'warn', 'ev.divert', { ap: AP.D(near.name) });
+    MS.towerMsg(M, near);
+    return true;
+  };
+
+  // Landing guidance for the HUD, PAPI and localizer: geometry relative to the active destination runway.
+  MS.landingInfo = function (G) {
+    const M = G.mission, f = G.flight, ap = M ? M.destAp : null;
+    if (!ap || !f) return null;
+    const dx = f.x - ap.thrX, dz = f.z - ap.thrZ;
+    const u = dx * ap.dirx + dz * ap.dirz, v = dx * ap.rx + dz * ap.rz;
+    const distThr = -u; // positive when still before the threshold
+    const alt = Math.max(0, f.y - AP.PLANE_H - ap.elev);
+    const angle = Math.atan2(alt, Math.max(40, distThr)) * 180 / Math.PI;
+    const idealDeg = 3.2, idealAlt = Math.max(0, distThr) * Math.tan(U.rad(idealDeg)) + 2.4;
+    const gsDev = alt - idealAlt;               // metres above glide path (+ = high)
+    const locDev = v;                           // metres right of centreline (+ = right)
+    const ths = [idealDeg - 0.9, idealDeg - 0.3, idealDeg + 0.3, idealDeg + 0.9];
+    const papi = ths.map(t => angle > t);
+    return { ap, distThr, alt, angle, idealDeg, gsDev, locDev, papi, distNM: Math.max(0, distThr) / 1852,
+      wRel: F.windRel(f), localizer: Math.atan2(v, Math.max(100, distThr)) * 57.2958 };
+  };
+
+  // Current objective summary (used by HUD top bar, markers and minimap).
+  MS.objective = function (G) {
+    const M = G.mission, f = G.flight;
+    if (!M) return null;
+    if (M.phase === 'done') return { kind: 'done', key: 'obj.done' };
+    if (M.phase === 'rollout') return { kind: 'rollout', key: 'obj.rollout', x: f.x, y: f.y, z: f.z, dist: 0 };
+    const it = M.items[M.idx];
+    if (it.type === 'ring') {
+      const dx = it.x - f.x, dz = it.z - f.z, dist = Math.hypot(dx, dz, it.y - f.y);
+      return { kind: 'ring', item: it, n: M.ringsHit + 1, t: M.totalGates, x: it.x, y: it.y, z: it.z, dist, distNM: dist / 1852,
+        bearing: U.bearingTo(dx, dz), key: 'obj.ring', args: { n: M.ringsHit + 1, t: M.totalGates }, label: AP.L('hud.ring', { n: M.ringsHit + 1, t: M.totalGates }) };
+    }
+    if (it.type === 'drop') {
+      const dx = it.x - f.x, dz = it.z - f.z, dist = Math.hypot(dx, dz);
+      return { kind: 'drop', item: it, x: it.x, y: it.y + 26, z: it.z, dist, distNM: dist / 1852, bearing: U.bearingTo(dx, dz),
+        dh: dist, agl: f.agl, inRange: dist <= 105 && f.agl <= 95 && !f.crashed && !f.onGround, key: 'obj.drop', args: {}, label: AP.L('hud.drop') };
+    }
+    const ap = M.destAp, dx = ap.thrX - f.x, dz = ap.thrZ - f.z, dist = Math.hypot(dx, dz);
+    return { kind: 'land', item: it, x: ap.thrX, y: ap.elev + 6, z: ap.thrZ, dist, distNM: dist / 1852, bearing: U.bearingTo(dx, dz), ap,
+      key: 'obj.land', args: { ap: AP.D(ap.name), rwy: ap.rwyNum }, label: AP.D(ap.name) + ' · ' + AP.L('lp.rwy', { rwy: ap.rwyNum }) };
+  };
+
+  // ---------------- In-flight update ----------------
+  MS.update = function (G, dt) {
+    const M = G.mission, f = G.flight, c = G.contract;
+    if (!M || !f || M.phase === 'done') return;
+    M.time += dt; M.lastSample += dt; M.dropCooldown = Math.max(0, M.dropCooldown - dt);
+    if (M.intro > 0) M.intro -= dt;
+    if (M.storm) { M.storm.x += M.storm.dx * dt; M.storm.z += M.storm.dz * dt; }
+    // control input from main; automatic gentle braking once landed / when parked
+    const inp = { pitch: G.ctl.pitch, roll: G.ctl.roll, yaw: G.ctl.yaw, throttle: G.ctl.throttle, brake: G.ctl.brake };
+    if (f.onGround) {
+      if (f.landed) inp.brake = true;
+      else if (G.ctl.throttle <= 0 && f.groundSpeed < 2.0) inp.brake = true;
+    }
+    F.update(f, inp, dt, { wind: c.wind, storm: M.storm, time: M.time, cargo: c.cargo });
+
+    // --- consumed aircraft event flags ---
+    const e = f.ev;
+    if (e.lift) { MS.event(M, 'good', 'ev.liftoff', { ap: AP.D(MS.apById(c.from).name) }); G.toast('ok'); e.lift = false; }
+    if (e.overheat) { MS.event(M, 'warn', 'ev.overheat'); G.toast('warn'); e.overheat = false; }
+    if (e.flameout) { MS.event(M, 'bad', 'ev.fuelOut'); G.toast('warn'); e.flameout = false; }
+    if (e.bingo) { const near = MS.nearestAirport(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); G.toast('warn'); e.bingo = false; }
+    if (e.shed) {
+      M.flags.iceShed = true; MS.event(M, 'good', 'ev.iceShed', { p: Math.round(f.ice * 100) }); G.toast('ok'); e.shed = false;
+    }
+    if (f.ice > 0.45 && !M.flags.icePeak) { M.flags.icePeak = true; MS.event(M, 'warn', 'ev.icePeak', { p: Math.round(f.peakIce * 100) }); G.toast('warn'); }
+    if (f.bingo && !M.diverted) M.nearest = MS.nearestAirport(f);
+
+    // --- crash / landing / rollout transitions ---
+    if (f.crashed) {
+      const reason = AP.L(f.crash.key, f.crash.params);
+      MS.event(M, 'bad', 'ev.crashed', { reason });
+      MS.sample(M, f, true); MS.finalize(G); return;
+    }
+    if (e.landed) {
+      e.landed = false;
+      const td = f.touchdown, ap = td.apId ? MS.apById(td.apId) : null;
+      M.landedAp = ap; M.landing = false; M.phase = 'rollout'; M.finalizeTimer = 0; M.touchdownTime = M.time;
+      const sideDir = AP.L(td.lateral >= 0 ? 'dir.right' : 'dir.left');
+      MS.event(M, 'info', 'ev.touchdown', { ap: ap ? AP.D(ap.name) : (AP.lang === 'zh' ? '场外' : 'rough ground'), sink: td.sink.toFixed(1), side: Math.abs(td.lateral).toFixed(1), sideDir });
+      if (ap && ap.id !== M.destAp.id) M.landedOther = true;
+      MS.sample(M, f, true);
+    }
+    if (M.phase === 'rollout') {
+      M.finalizeTimer += dt;
+      if (f.groundSpeed < 2.0 || M.finalizeTimer > 5.0) {
+        const td = f.touchdown;
+        MS.event(M, td.rough ? 'warn' : 'good', 'ev.vacated', { grade: td.grade });
+        MS.sample(M, f, true); MS.finalize(G);
+      }
+      return;
+    }
+
+    // --- objectives ---
+    const it = M.items[M.idx], objKind = it.type;
+    M.landing = objKind === 'land';
+    if (objKind === 'ring') {
+      const dist = Math.hypot(it.x - f.x, it.y - f.y, it.z - f.z);
+      if (dist < it.r + 6) {
+        M.ringsHit++; M.nearRing = false;
+        MS.event(M, 'good', 'ev.gate', { n: M.ringsHit, t: M.totalGates, d: Math.max(1, Math.round(dist * 0.35)) });
+        G.toast('ring');
+        M.idx++;
+        if (M.items[M.idx].type === 'land') { MS.towerMsg(M, M.destAp); if (M.ringsHit > 0) MS.event(M, 'good', 'ev.gateAll', { n: M.ringsHit }); }
+      } else if (dist < 95 && !M.nearRing) {
+        M.nearRing = true; M.nearRingN = M.ringsHit + 1;
+      } else if (M.nearRing && dist > 175) {
+        M.nearRing = false; M.missCount++;
+        MS.event(M, 'warn', 'ev.gateMissed', { n: M.nearRingN || M.ringsHit + 1 }); G.toast('warn');
+      }
+    } else if (objKind === 'drop') {
+      if (G.dropRequested) {
+        G.dropRequested = false;
+        const dh = Math.hypot(it.x - f.x, it.z - f.z), agl = f.agl;
+        if (agl <= 95 && dh <= it.r && !f.onGround) {
+          M.dropsOk++; const bull = dh <= 45; if (bull) M.dropsBull++;
+          M.dropAcc.push({ dh, agl, bull });
+          const gy = T.groundAt(f.x, f.z);
+          M.dropPod = { x: f.x, y: f.y - 2.2, z: f.z, vy: 1.5, t: 0, gy, tx: it.x, tz: it.z, sx: f.x, sz: f.z, landY: T.groundAt(it.x, it.z) };
+          MS.event(M, 'good', bull ? 'ev.dropBull' : 'ev.dropOk', { d: Math.round(dh) });
+          G.toast(bull ? 'ring' : 'ok');
+          M.idx++;
+          if (M.items[M.idx].type === 'land') { MS.towerMsg(M, M.destAp); }
+        } else {
+          MS.event(M, 'warn', 'ev.dropMiss'); G.toast('warn');
+        }
+      }
+    } else if (objKind === 'land') {
+      MS.towerMsg(M, M.destAp);
+    }
+
+    // --- cargo pod animation (visual) ---
+    if (M.dropPod) {
+      const p = M.dropPod; p.t += dt; p.vy += 9.8 * dt * 0.55; p.y -= p.vy * dt;
+      const k = U.sat(p.t / 2.6); p.x = U.lerp(p.sx, p.tx, k); p.z = U.lerp(p.sz, p.tz, k);
+      if (p.t > 2.8 || p.y <= T.groundAt(p.x, p.z) + 1.2) M.dropPod = null;
+    }
+    if (M.lastSample >= 0.4) { M.lastSample = 0; MS.sample(M, f, true); }
+  };
+
+  // ---------------- Finalize: pay ledger, profile progression, feats ----------------
+  function pctStr(v) { return (v >= 0 ? '+' : '−') + Math.abs(Math.round(v * 91)) + '%'; }
+  MS.finalize = function (G) {
+    const M = G.mission, f = G.flight, c = G.contract, p = G.profile;
+    if (M.phase === 'done' && G.report) return G.report;
+    M.phase = 'done';
+    const crashed = !!f.crashed, td = f.touchdown, landed = !!f.landed;
+    const totalGates = M.totalGates, ringsHit = M.ringsHit, cleanGates = ringsHit === totalGates && M.missCount === 0;
+    const dropNeeded = M.dropNeeded, dropOk = M.dropsOk >= dropNeeded;
+    const lines = [];
+    const base = c.pay;
+    const timeBonus = (ratio) => ratio <= 1 ? 0.15 : -Math.min(0.3, (ratio - 1) * 0.5);
+    if (crashed) {
+      lines.push({ key: 'pay.void', amt: 0 });
+    } else {
+      lines.push({ key: 'pay.base', amt: base });
+      const ratio = M.time / c.par, tb = timeBonus(ratio);
+      lines.push({ key: tb >= 0 ? 'pay.time' : 'pay.timeOver', amt: Math.round(base * tb), args: { p: Math.round(Math.abs(tb) * 100) } });
+      if (landed && td) { const lm = F.gradeMult[td.grade] || 0; const la = Math.round(base * lm); if (la !== 0) lines.push({ key: 'pay.landing', amt: la, args: { g: td.grade } }); }
+      if (ringsHit > 0) lines.push({ key: 'pay.gates', amt: Math.round(base * (cleanGates ? 0.02 : 0.01) * ringsHit), args: { n: ringsHit, t: totalGates } });
+      if (dropNeeded > 0 && dropOk) lines.push({ key: 'pay.drop', amt: Math.round(base * (0.03 + 0.018 * M.dropsBull)) });
+      if (M.diverted || M.landedOther) lines.push({ key: 'pay.divert', amt: -Math.round(base * 0.25) });
+      const dmgDelta = Math.max(0, f.damage - M.startDamage);
+      if (dmgDelta > 0.5) lines.push({ key: 'pay.damage', amt: -Math.round(base * 0.004 * dmgDelta) });
+      lines.push({ key: 'pay.fuel', amt: -(Math.round(f.fuelUsed * 1.2) + 10) });
+    }
+    const total = crashed ? 0 : Math.max(0, lines.reduce((s, l) => s + l.amt, 0));
+    const completed = !crashed && landed, onRunway = completed && td && !td.rough;
+    const diverted = M.diverted || M.landedOther;
+    // grade metrics for the report
+    let grade = td ? td.grade : 'F', score = td ? td.score : 0, pts = td ? td.pts : { sink: 0, center: 0, zone: 0, speed: 0, bank: 0 };
+    const maxPts = td ? td.max : { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 };
+    // profile mutation
+    const before = { money: p.money, rank: MS.rankIndex(p.stats.pay), feats: p.feats.slice(), unlocked: p.unlocked };
+    const newFeats = [];
+    if (!G.shotStaged) {
+      p.stats.flights++;
+      if (onRunway) {
+        p.stats.landings++;
+        if (!p.stats.bestGrade || ['F', 'D', 'C', 'B', 'A', 'A+'].indexOf(td.grade) > ['F', 'D', 'C', 'B', 'A', 'A+'].indexOf(p.stats.bestGrade)) p.stats.bestGrade = td.grade;
+        if (p.done.indexOf(c.id) < 0) p.done.push(c.id);
+        p.unlocked = Math.max(p.unlocked, Math.min(D.CONTRACTS.length, G.contractIdx + 2));
+      }
+      p.stats.pay += total; p.money += total;
+      p.damage = crashed ? Math.max(70, Math.min(100, f.damage || 100)) : Math.min(100, f.damage);
+      const grant = (id, ok) => { if (ok && p.feats.indexOf(id) < 0) { p.feats.push(id); newFeats.push(id); } };
+      grant('first_light', onRunway);
+      grant('greased', onRunway && (td.grade === 'A' || td.grade === 'A+'));
+      grant('gate_runner', onRunway && cleanGates && totalGates >= 5);
+      grant('storm_rider', onRunway && c.type === 'storm');
+      grant('ice_pilot', !crashed && M.flags.iceShed);
+      grant('bingo_land', onRunway && f.fuel <= 12);
+      grant('night_owl', onRunway && p.stats.landings >= 5);
+      grant('centurion', p.stats.pay >= 5000);
+      const allDone = D.CONTRACTS.every(cc => p.done.indexOf(cc.id) >= 0);
+      grant('coast_legend', allDone);
+      MS.saveProfile(p);
+    } else {
+      p.money += total; p.stats.pay += total;
+      newFeats.push('first_light', 'greased', 'gate_runner');
+    }
+    const after = { money: p.money, rank: MS.rankIndex(p.stats.pay), unlocked: p.unlocked };
+    const totalG = D.CONTRACTS.length;
+    const next = [];
+    for (let k = 1; k <= 3; k++) { const j = G.contractIdx + k; if (j < totalG) next.push(j); }
+    for (let j = 0; j < totalG && next.length < 3; j++) if (next.indexOf(j) < 0 && j !== G.contractIdx) next.push(j);
+    // dest airport name for the header
+    const destAp = M.destAp || MS.apById(c.to);
+    const report = {
+      contractIdx: G.contractIdx, c, time: M.time, par: c.par, grade, score, pts, max: maxPts, td,
+      events: M.events.slice(), samples: M.samples.slice(), route: { items: M.items, fromId: c.from, toId: destAp.id, destId: destAp.id, diverted },
+      crashed, crash: f.crash, landed, landedApId: M.landedAp ? M.landedAp.id : null, lines, total,
+      feats: newFeats, moneyBefore: before.money, moneyAfter: after.money, bankAfter: p.money,
+      rankBefore: before.rank, rankAfter: after.rank, rankUp: after.rank > before.rank,
+      cleanGates, ringsHit, totalGates, dropsOk: M.dropsOk, dropNeeded, diverted, rough: !!(td && td.rough), fuelLeft: f.fuel,
+      next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
+    };
+    G.report = report; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
+    return report;
+  };
+
+  // ---------------- Staged scenes for screenshots (?shot=...) ----------------
+  // Pre-fill believable contrail ribbons behind the frozen aircraft so stills show wake history.
+  function syntheticTrails(f, len) {
+    const b = M4.basis(f.yaw, f.pitch, f.roll);
+    const fx = Math.sin(f.yaw), fz = -Math.cos(f.yaw), rx = Math.cos(f.yaw), rz = Math.sin(f.yaw);
+    const pts = AP.World.plane.trailPts;
+    for (let k = 0; k < 4; k++) {
+      const lp = pts[k], arr = [];
+      for (let i = len; i >= 0; i--) {
+        const d = 2 + i * 2.1, t = i / len;
+        const side = lp[0] > 0 ? 1 : -1;
+        const spread = (k < 2 ? 1.0 : 0.25) * (0.4 + 0.9 * t);
+        const yb = 0.2 + (k < 2 ? 0.55 * t : -0.2 - 0.5 * t);
+        arr.push({ x: f.x - fx * d + rx * (lp[0] * spread + side * 0.012 * d * d * 0.09) + rx * (lp[0] * (1 - spread) * 0.0),
+          y: f.y + lp[1] + yb + Math.sin(t * 6 + k) * 0.25, z: f.z - fz * d + rz * (lp[0] * spread + side * 0.012 * d * d * 0.09) });
+      }
+      f.trails[k] = arr;
+    }
+  }
+  function baseWind(f, wind) {
+    const toward = U.rad(wind.dir + 180), sc = wind.kt * 0.5144 * 0.72;
+    f.wind.x = Math.sin(toward) * sc; f.wind.z = -Math.cos(toward) * sc; f.wind.kt = wind.kt; f.wind.dir = wind.dir;
+  }
+
+  MS.stageTitle = function (G) {
+    MS.startSortie(G, 0, { staged: true });
+    const f = G.flight, ap = MS.apById('haven');
+    const u = -ap.len * 0.23;
+    f.x = ap.x + ap.dirx * u; f.z = ap.z + ap.dirz * u; f.y = ap.elev + AP.PLANE_H; f.yaw = U.rad(ap.hdg);
+    f.pitch = 0.012; f.roll = 0; f.speed = 0; f.groundSpeed = 0; f.throttle = 0; f.gearDown = true; f.gear = 1; f.onGround = true; f.landed = false;
+    f.landingLight = true; baseWind(f, G.contract.wind); f.agl = 0;
+    G.state = 'title'; G.planeGround = true;
+  };
+
+  MS.stageFlight = function (G) {
+    MS.startSortie(G, 0, { staged: true, fuelLoad: 100 });
+    const st = D.STAGE.flight, f = G.flight, M = G.mission, c = G.contract;
+    f.x = st.x; f.z = st.z; f.y = st.y; f.yaw = U.rad(st.hdg); f.pitch = st.pitch; f.roll = st.roll;
+    f.speed = st.speed; f.groundSpeed = st.speed; f.throttle = st.throttle; f.fuel = st.fuel; f.fuelLoad = st.fuel; f.fuelUsed = 28;
+    f.engineTemp = st.temp; f.onGround = false; f.landed = false; f.airTime = 40; f.gearDown = false; f.gear = 0; f.flaps = 0;
+    f.landingLight = true; f.vy = st.speed * Math.sin(st.pitch); f.agl = f.y - AP.PLANE_H; f.crashed = false; f.stall = false; f.damage = 0;
+    baseWind(f, c.wind);
+    M.time = st.time; M.idx = 1; M.phase = 'route'; M.landing = false; M.ringsHit = 1; M.samples = []; M.intro = 0; M.dropPod = null; M.towerAnnounced = false;
+    M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
+    const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
+    const r1 = M.items[1];
+    r1.x = f.x + fwd[0] * 268 + right[0] * 17; r1.z = f.z + fwd[1] * 268 + right[1] * 17; r1.y = f.y + 8.5; r1.nx = fwd[0]; r1.nz = fwd[1];
+    r1.t = 0.3;
+    syntheticTrails(f, 46);
+    if (G.shot) G.fxOverride = { precip: 'none', amount: 0 };
+  };
+
+  MS.stageLanding = function (G) {
+    MS.startSortie(G, 0, { staged: true, fuelLoad: 100 });
+    const st = D.STAGE.landing, f = G.flight, M = G.mission, c = G.contract, dst = MS.apById('kestrel');
+    M.destAp = dst; M.idx = M.items.length - 1; M.phase = 'route'; M.ringsHit = M.totalGates; M.towerAnnounced = true;
+    M.time = st.time; M.alt = 0; M.intro = 0; M.dropPod = null; M.samples = []; M.events = [];
+    M.landing = true;
+    MS.event(M, 'good', 'ev.gateAll', { n: M.totalGates });
+    MS.event(M, 'info', 'ev.tower', { rwy: dst.rwyNum, ap: AP.D(dst.name) });
+    const d = st.dist;
+    f.x = dst.thrX - dst.dirx * d + dst.rx * st.lat; f.z = dst.thrZ - dst.dirz * d + dst.rz * st.lat;
+    f.y = dst.elev + AP.PLANE_H + 1.0 + d * Math.tan(U.rad(3.2)); // ~3.2 deg glide: PAPI reads 2 white / 2 red
+    f.yaw = U.rad(dst.hdg); f.pitch = 0.012; f.roll = 0.03; f.speed = st.speed; f.throttle = 0.34; f.fuel = 62; f.fuelLoad = 100; f.fuelUsed = 34;
+    f.engineTemp = 78; f.flaps = 3; f.gearDown = true; f.gear = 1; f.onGround = false; f.landed = false; f.airTime = 25;
+    f.landingLight = true; f.vy = -2.1; f.agl = f.y - AP.PLANE_H - dst.elev; f.crashed = false; f.stall = false; f.damage = 0; f.ice = 0.06;
+    baseWind(f, c.wind);
+    // pre-bend trails so they don't intersect stands
+    syntheticTrails(f, 20);
+    for (let k = 0; k < 4; k++) f.trails[k].forEach(p => { p.y += 1.2; });
+    if (G.shot) G.fxOverride = { precip: 'snow', amount: 0.7 };
+  };
+
+  // Curated but coherent flight-recorder data for ?shot=debrief (contract 0, landing grade A).
+  MS.stageDebrief = function (G) {
+    const idx = 0, c = D.CONTRACTS[idx], from = MS.apById(c.from), to = MS.apById(c.to);
+    const route = MS.buildRoute(c, idx);
+    const items = route.items, destAp = to, totalGates = route.gatesTotal;
+    // route polyline for samples: climb-out → each gate → final threshold
+    const poly = [{ x: from.thrX + from.dirx * 60, z: from.thrZ + from.dirz * 60 }, { x: route.p0.x, z: route.p0.z }];
+    items.forEach(it => poly.push({ x: it.x, z: it.z }));
+    poly.push({ x: to.thrX, z: to.thrZ });
+    const cum = [0]; for (let i = 1; i < poly.length; i++) cum.push(cum[i - 1] + Math.hypot(poly[i].x - poly[i - 1].x, poly[i].z - poly[i - 1].z));
+    const totalD = cum[cum.length - 1];
+    const posAt = function (u) {
+      const d = U.sat(u) * totalD; let i = 1; while (i < poly.length - 1 && cum[i] < d) i++;
+      const k = (d - cum[i - 1]) / Math.max(1, cum[i] - cum[i - 1]);
+      return { x: U.lerp(poly[i - 1].x, poly[i].x, k), z: U.lerp(poly[i - 1].z, poly[i].z, k) };
+    };
+    const altAt = function (u) { // metres above sea level
+      const climb = U.smooth(0, 0.16, u), glide = U.smooth(0.7, 1, u);
+      const cruise = U.lerp(from.elev + 150, to.elev + 190, U.smooth(0.25, 0.68, u));
+      let h = U.lerp(from.elev + 34, cruise, climb);
+      h = U.lerp(h, to.elev + 3.2, glide);
+      return h + Math.sin(u * 11) * 3.5;
+    };
+    const spdAt = function (u) { // m/s
+      const up = U.smooth(0.01, 0.2, u), dn = U.smooth(0.68, 0.93, u);
+      return 37 + 29 * up - 29.5 * dn + Math.sin(u * 17) * 1.6 * (1 - dn);
+    };
+    const T_ = 292, samples = [];
+    for (let i = 0; i <= 84; i++) {
+      const u = Math.pow(i / 84, 1.04), t = u * T_, p = posAt(u), m = altAt(u);
+      samples.push({ t, x: p.x, z: p.z, altFt: m * 3.28084, spdKt: i === 0 ? 0 : spdAt(u) * 1.94384 });
+    }
+    const pts = { sink: 23, center: 18, zone: 25, speed: 15, bank: 5 }, maxPts = { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 };
+    const td = { sink: 1.3, lateral: 6.8, zone: 94, speed: 36.5, speedKt: 70.9, bankDeg: 1.2, grade: 'A', score: 86, pts, max: maxPts, apId: 'kestrel', rough: false, damage: 0 };
+    const events = [
+      { t: 0, type: 'info', key: 'ev.start', args: { ap: AP.D(from.name), rwy: from.rwyNum } },
+      { t: 41, type: 'good', key: 'ev.gate', args: { n: 1, t: totalGates, d: 4 } },
+      { t: 92, type: 'good', key: 'ev.gate', args: { n: 3, t: totalGates, d: 5 } },
+      { t: 170, type: 'good', key: 'ev.gateAll', args: { n: totalGates } },
+      { t: 205, type: 'info', key: 'ev.tower', args: { rwy: to.rwyNum, ap: AP.D(to.name) } },
+      { t: 283, type: 'info', key: 'ev.touchdown', args: { ap: AP.D(to.name), sink: '1.3', side: '6.8', sideDir: AP.L('dir.right') } },
+      { t: 292, type: 'good', key: 'ev.vacated', args: { grade: 'A' } }
+    ];
+    const lines = [
+      { key: 'pay.base', amt: 480, args: {} },
+      { key: 'pay.time', amt: 72, args: { p: 15 } },
+      { key: 'pay.landing', amt: 86, args: { g: 'A' } },
+      { key: 'pay.gates', amt: 48, args: { n: totalGates, t: totalGates } },
+      { key: 'pay.fuel', amt: -51, args: {} }
+    ];
+    const report = {
+      contractIdx: idx, c, time: T_, par: c.par, grade: 'A', score: 86, pts, max: maxPts, td, events, samples,
+      route: { items, fromId: c.from, toId: c.to, destId: c.to, diverted: false },
+      crashed: false, crash: null, landed: true, landedApId: 'kestrel', lines, total: 635,
+      feats: ['first_light', 'greased', 'gate_runner'], moneyBefore: 300, moneyAfter: 935, bankAfter: 935,
+      rankBefore: 0, rankAfter: 0, rankUp: false, cleanGates: true, ringsHit: totalGates, totalGates, dropsOk: 0, dropNeeded: 0,
+      diverted: false, rough: false, fuelLeft: 66, next: [1, 2, 3], staged: true, destAp, newUnlock: false
+    };
+    if (G.profile) { G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner']; G.profile.unlocked = 4; }
+    G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
+    return report;
+  };
+
+  AP.Mission = MS;
+})(window.AP);

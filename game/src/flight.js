@@ -1,0 +1,283 @@
+// AURORA POST — flight.js
+// Semi-physical flight model for the twin-prop mail plane: thrust/drag/lift energy, coordinated banked
+// turns, stall + buffet, ground effect, crosswind & gusts, flaps/gear/brakes, fuel burn, engine heat,
+// wing icing (build in storm fronts, shed by descending), damage, landing grading and crash causes.
+// Exports: AP.Flight — create(ap, contract, upgrades, fuelLoad, damage), update(state, input, dt, env),
+// resetEvents, toggleGear, toggleFlaps, gradeLanding(metrics, rwyLen), gradeMult, windRel(state), crash.
+'use strict';
+(function (AP) {
+  const U = AP.U, M = AP.M, D = AP.DATA, T = AP.Terrain;
+  const F = {};
+  const G_ACC = 9.81, KT = 0.5144, M2KT = 1.94384;
+
+  function ev() { return { lift: false, bingo: false, overheat: false, flameout: false, landed: false, crash: false, shed: false, shedAmt: 0 }; }
+
+  // Create the aircraft ready for take-off at the departure airstrip threshold.
+  F.create = function (ap, contract, upgrades, fuelLoad, damage) {
+    const up = upgrades || {};
+    const u0 = -ap.len * 0.5 + 44;
+    const s = {
+      x: ap.x + ap.dirx * u0, z: ap.z + ap.dirz * u0, y: ap.elev + AP.PLANE_H,
+      yaw: U.rad(ap.hdg), pitch: 0, roll: 0, speed: 0, vy: 0, yawRate: 0,
+      throttle: 0, fuel: fuelLoad, fuelLoad: fuelLoad, capacity: up.tanks ? 1.3 : 1, fuelUsed: 0,
+      engineTemp: 46, ice: 0, peakIce: 0, damage: damage || 0,
+      tanks: !!up.tanks, deice: !!up.deice, engineUp: !!up.engine, tundra: !!up.gear, lamps: !!up.lamps,
+      gearDown: true, gear: 1, flaps: 0, brake: false,
+      onGround: true, groundSpeed: 0, airTime: 0, agl: 0,
+      stall: false, overheat: false, bingo: false, overspeed: false,
+      landed: false, crashed: false, crash: null, touchdown: null, rough: false,
+      shake: 0, turb: 0, inStorm: 0,
+      wind: { x: 0, z: 0, kt: contract.wind.kt, dir: contract.wind.dir },
+      trails: [[], [], [], []], trailAcc: 0, autoBrake: false,
+      ev: ev(), time: 0
+    };
+    return s;
+  };
+  F.resetEvents = function (s) { s.ev = ev(); };
+
+  F.toggleGear = function (s) { if (!s.crashed) s.gearDown = !s.gearDown; };
+  F.toggleFlaps = function (s) { if (!s.crashed) s.flaps = (s.flaps + 1) % 4; };
+
+  // Landing grade from sink rate, lateral offset, touchdown zone, speed and bank.
+  F.gradeLanding = function (m, rwyLen) {
+    const pts = {};
+    const sink = Math.max(0, m.sink);
+    pts.sink = sink <= 0.6 ? 30 : sink <= 1.2 ? 27 : sink <= 2.0 ? 23 : sink <= 3.0 ? 16 : sink <= 4.2 ? 9 : 2;
+    const al = Math.abs(m.lateral);
+    pts.center = al <= 2.5 ? 25 : al <= 6 ? 22 : al <= 10 ? 18 : al <= 16 ? 12 : al <= 24 ? 6 : 1;
+    const hi = Math.min(230, Math.max(120, (rwyLen || 560) * 0.42));
+    let zp = m.zone >= 45 && m.zone <= hi ? 25 : (m.zone > hi ? 25 - (m.zone - hi) * 0.11 : 25 - (45 - m.zone) * 0.45);
+    pts.zone = U.clamp(Math.round(zp), 0, 25);
+    const dv = Math.abs(m.speed - 34);
+    pts.speed = dv <= 3 ? 15 : dv <= 6 ? 12 : dv <= 10 ? 8 : dv <= 16 ? 4 : 1;
+    pts.bank = m.bank <= 2 ? 5 : m.bank <= 5 ? 3 : m.bank <= 9 ? 1 : 0;
+    const score = pts.sink + pts.center + pts.zone + pts.speed + pts.bank;
+    const grade = score >= 93 ? 'A+' : score >= 85 ? 'A' : score >= 75 ? 'B' : score >= 62 ? 'C' : score >= 48 ? 'D' : 'F';
+    return { score, grade, pts, max: { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 } };
+  };
+  F.gradeMult = { 'A+': 0.25, 'A': 0.18, 'B': 0.10, 'C': 0, 'D': -0.15, 'F': -0.4 };
+
+  function crash(state, key, params) {
+    state.crashed = true; state.crash = { key, params: params || {} };
+    state.speed = 0; state.groundSpeed = 0; state.vy = 0; state.throttle = 0;
+    state.ev.crash = true;
+  }
+  F.crash = crash;
+
+  function contact(state, gy) {
+    const rw = T.runwayAt(state.x, state.z), rawH = T.heightAt(state.x, state.z);
+    const fwdHx = Math.sin(state.yaw), fwdHz = -Math.cos(state.yaw);
+    const sink = Math.max(0, -state.vy), bankDeg = Math.abs(state.roll) * 57.2958;
+    let side = 'left', lat = 0, zone = 0, dirSign = 1;
+    if (rw) {
+      const d = fwdHx * rw.ap.dirx + fwdHz * rw.ap.dirz; dirSign = d >= 0 ? 1 : -1;
+      lat = dirSign > 0 ? rw.v : -rw.v;
+      zone = dirSign > 0 ? rw.u + rw.ap.len * 0.5 : rw.ap.len * 0.5 - rw.u;
+      const gearOk = state.gearDown && state.gear > 0.9;
+      if (!gearOk) { crash(state, 'crash.gear'); return; }
+      if (bankDeg > 20) { crash(state, 'crash.bank', { v: bankDeg.toFixed(0) }); return; }
+      if (sink > 6.2) { crash(state, 'crash.runway', { v: sink.toFixed(1) }); return; }
+      if (Math.abs(d) < 0.76) { crash(state, 'crash.rough'); return; }
+      if (state.speed > 96) { crash(state, 'crash.structure'); return; }
+      // regular runway touchdown
+      const g = F.gradeLanding({ sink, lateral: lat, zone, speed: state.speed, bank: bankDeg }, rw.ap.len);
+      let dmg = 0;
+      if (sink > 2.2) dmg += Math.round((sink - 2.2) * 6);
+      if (Math.abs(lat) > 22) dmg += 6;
+      state.damage = Math.min(100, state.damage + dmg);
+      if (state.damage >= 100) { crash(state, 'crash.structure'); return; }
+      state.landed = true; state.rough = false; state.onGround = true; state.groundSpeed = state.speed;
+      state.y = rw.ap.elev + AP.PLANE_H; state.vy = 0; state.roll = 0; state.pitch = 0;
+      state.yaw = U.rad(rw.ap.hdg + (dirSign < 0 ? 180 : 0));
+      state.touchdown = {
+        grade: g.grade, score: g.score, pts: g.pts, max: g.max, sink, lateral: lat, zone,
+        speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: rw.ap.id, rough: false, damage: dmg, dirSign
+      };
+      state.ev.landed = true;
+      return;
+    }
+    // not on a runway
+    const gearOk = state.gearDown && state.gear > 0.9;
+    if (rawH < 0.35) { crash(state, 'crash.water'); return; }
+    const gentle = gearOk && sink <= 2.6 && bankDeg < 12 && state.pitch > -0.2 && state.pitch < 0.32 && state.speed < 50;
+    if (gentle) {
+      const dmg = state.tundra ? 22 : 36;
+      state.damage = Math.min(100, state.damage + dmg);
+      if (state.damage >= 100) { crash(state, 'crash.structure'); return; }
+      state.landed = true; state.rough = true; state.onGround = true; state.groundSpeed = state.speed;
+      state.y = gy + AP.PLANE_H; state.vy = 0; state.roll = 0;
+      state.touchdown = {
+        grade: 'F', score: 18, pts: { sink: 0, center: 0, zone: 0, speed: 0, bank: 0 }, max: { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 },
+        sink, lateral: 60, zone: 0, speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: null, rough: true, damage: dmg
+      };
+      state.ev.landed = true;
+      return;
+    }
+    if (!gearOk) { crash(state, 'crash.gear'); return; }
+    if (bankDeg >= 12) { crash(state, 'crash.bank', { v: bankDeg.toFixed(0) }); return; }
+    if (state.vy > -0.6 && sink < 0.6) { crash(state, 'crash.terrain'); return; }
+    crash(state, 'crash.sink', { v: sink.toFixed(1) });
+  }
+
+  // Main integration step. input = {pitch, roll, yaw, throttle, brake}; env = {wind, storm|null, time, cargo}.
+  F.update = function (state, input, dt, env) {
+    if (state.crashed) return;
+    state.time += dt; state.brake = !!input.brake;
+    const t = env.time, rwNow = T.runwayAt(state.x, state.z);
+    const gyNow = rwNow ? rwNow.ap.elev : Math.max(0, T.heightAt(state.x, state.z));
+    const agl = Math.max(0, state.y - AP.PLANE_H - gyNow);
+    state.agl = agl;
+    const fwdHx = Math.sin(state.yaw), fwdHz = -Math.cos(state.yaw);
+
+    // ---- wind: base wind (reduced near the ground) + gusts + storm turbulence ----
+    const toward = U.rad(env.wind.dir + 180), wScale = env.wind.kt * KT * 0.72;
+    let wx = Math.sin(toward) * wScale, wz = -Math.cos(toward) * wScale;
+    let inside = 0;
+    if (env.storm) {
+      const d = Math.hypot(state.x - env.storm.x, state.z - env.storm.z);
+      if (d < env.storm.r * 1.04) inside = (1 - U.smooth(env.storm.r * 0.52, env.storm.r * 1.04, d)) * env.storm.intensity;
+    }
+    const tf = 0.56 + 0.44 * U.sat(agl / 75);
+    const gust = 1 + 0.22 * Math.sin(t * 0.83 + 1.1) + 0.1 * Math.sin(t * 2.1 + 0.4);
+    wx = wx * gust * tf + inside * 5.0 * (Math.sin(t * 1.9) + 0.55 * Math.sin(t * 4.3 + 1.2));
+    wz = wz * gust * tf + inside * 5.0 * (Math.cos(t * 1.57 + 0.6) + 0.55 * Math.sin(t * 3.7 + 0.3));
+    const headwind = -(wx * fwdHx + wz * fwdHz);
+    state.wind.x = wx; state.wind.z = wz;
+    state.inStorm = inside; state.turb = U.clamp(inside + Math.abs(gust - 1) * 0.15, 0, 1.2);
+
+    // ---- engine: throttle, fuel burn, temperature ----
+    state.throttle = U.clamp(state.throttle + (input.throttle || 0) * 0.62 * dt, 0, 1);
+    if (state.fuel <= 0) {
+      state.fuel = 0; state.throttle = 0;
+      if (!state.ev.flameout) { state.ev.flameout = true; state.bingo = true; }
+    }
+    const burning = state.fuel > 0;
+    if (burning) {
+      const burn = (0.024 + 0.17 * Math.pow(state.throttle, 1.4)) / state.capacity * dt;
+      const used = Math.min(state.fuel, burn);
+      state.fuel -= used; state.fuelUsed += used;
+    }
+    if (!state.bingo && state.fuel <= D.BINGO_PCT) { state.bingo = true; state.ev.bingo = true; }
+    const tempTarget = 46 + 62 * state.throttle * (state.engineUp ? 0.94 : 1);
+    state.engineTemp += (tempTarget - state.engineTemp) * (1 - Math.exp(-dt * 0.075));
+    const over = state.engineTemp > 104;
+    if (over && !state.overheat) { state.ev.overheat = true; }
+    state.overheat = over;
+    if (over) state.damage = Math.min(100, state.damage + 0.35 * dt);
+
+    // ---- wing icing: builds inside the storm front, sheds below 110 m AGL (faster with de-ice boots) ----
+    const prevIce = state.ice;
+    if (agl < 110) {
+      // warm air below the cloud deck: ice always sheds here, faster with de-ice boots
+      state.ice -= (0.075 + (state.deice ? 0.09 : 0)) * dt;
+    } else {
+      if (inside > 0.06) state.ice += inside * (state.deice ? 0.015 : 0.034) * dt;
+      else state.ice -= (state.deice ? 0.012 : 0.003) * dt;
+      if (state.deice && agl < 260) state.ice -= 0.03 * dt;
+    }
+    state.ice = U.clamp(state.ice, 0, 1);
+    if (state.ice > state.peakIce) state.peakIce = state.ice;
+    if (state.peakIce > 0.3 && prevIce >= 0.08 && state.ice < 0.08 && !state.ev.shed) { state.ev.shed = true; state.ev.shedAmt = state.peakIce; }
+
+    // ---- gear travel ----
+    const gt = state.gearDown ? 1 : 0;
+    if (state.gear !== gt) state.gear = U.clamp(state.gear + (gt > state.gear ? 1 : -1) * dt / 1.5, 0, 1);
+
+    state.airspeedKt = 0;
+    if (state.onGround) {
+      // ================= GROUND ROLL: take-off, taxi, landing rollout =================
+      let gs = state.groundSpeed;
+      if (gs > 1.2) state.yaw += (input.yaw || 0) * 0.5 * U.clamp(gs / 12, 0.2, 1) * dt;
+      const rotTarget = (!state.landed && gs > 22 && input.pitch > 0.15) ? 0.10 : 0;
+      state.pitch += (rotTarget - state.pitch) * (1 - Math.exp(-dt * 3));
+      state.roll *= Math.exp(-dt * 6);
+      const airspeed = Math.max(0, gs + headwind * 0.85);
+      const mass = 1.18 + 0.1 * (state.fuelLoad / 100) * state.capacity - 0.04 * ((env.cargo || 180) / 250);
+      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) / mass;
+      const braking = (input.brake || state.autoBrake) ? 4.0 * (state.tundra ? 1.22 : 1) : 0;
+      const rw = rwNow;
+      let decel = 0.55 + 0.0022 * gs * gs + braking;
+      if (!rw) decel += state.tundra ? 2.2 : 3.4; // rough-ground friction
+      gs = Math.max(0, gs + (thrust - decel) * dt);
+      state.groundSpeed = gs; state.speed = airspeed; state.vy = 0;
+      state.x += Math.sin(state.yaw) * gs * dt; state.z += -Math.cos(state.yaw) * gs * dt;
+      const newRw = T.runwayAt(state.x, state.z);
+      const th = T.heightAt(state.x, state.z);
+      state.y = (newRw ? newRw.ap.elev : Math.max(0, th)) + AP.PLANE_H;
+      // roll off into the sea? (pads keep runways safe)
+      if (!newRw && th < 0.3) { crash(state, 'crash.water'); return; }
+      // lift-off: rotate at speed, nose comes up, plane leaves the ground
+      const rotateV = (state.flaps > 0 ? 27.2 : 30.2) * (1 + 0.1 * state.ice);
+      if (state.pitch > 0.055 && airspeed >= rotateV && gs > 22) {
+        state.onGround = false; state.pitch = Math.max(state.pitch, 0.125); state.airTime = 0;
+        state.vy = Math.max(0.4, airspeed * Math.sin(state.pitch)); state.ev.lift = true;
+      }
+      if (state.rough && !newRw && gs > 14) state.damage = Math.min(100, state.damage + 0.6 * dt);
+    } else {
+      // ================= AIRBORNE =================
+      state.airTime += dt;
+      const speed = state.speed;
+      const mass = 1.18 + 0.1 * (state.fuelLoad / 100) * state.capacity - 0.04 * ((env.cargo || 180) / 250);
+      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) / mass;
+      const dragK = 0.00076 * (1 + 0.145 * state.flaps + 0.2 * state.gear + 0.58 * state.ice + 0.12 * state.damage / 100);
+      const wingSpan = 17.2;
+      const ge = agl < wingSpan ? (1 - agl / wingSpan) * (0.45 + 0.35 * state.flaps / 3) : 0; // ground-effect cushion
+      const stallV = 27.5 * (1 - 0.035 * state.flaps) * (1 + 0.24 * state.ice) - 1.6 * ge;
+      state.stall = speed < stallV + 0.4;
+      state.overspeed = speed > 97;
+      if (state.overspeed) state.damage = Math.min(100, state.damage + 2.5 * dt);
+      const eff = U.clamp(speed / 38, 0.25, 1.12) * (state.stall ? 0.4 : 1);
+      // pilot controls
+      state.pitch += (input.pitch || 0) * 0.82 * eff * dt;
+      state.roll += (input.roll || 0) * 1.95 * eff * dt;
+      if (Math.abs(input.roll || 0) < 0.05) state.roll *= Math.exp(-dt * 0.32);
+      if (state.turb > 0.02) {
+        state.roll += Math.sin(t * 6.3 + 0.7) * 0.17 * state.turb * dt;
+        state.pitch += Math.sin(t * 5.1 + 1.9) * 0.07 * state.turb * dt;
+      }
+      // coordinated turn from bank + rudder yaw
+      state.yawRate = Math.tan(state.roll) * G_ACC / Math.max(speed, 22) * 0.95 + (input.yaw || 0) * 0.34 * eff;
+      state.yaw += state.yawRate * dt;
+      if (state.stall) { state.pitch -= 0.42 * dt; state.roll += Math.sin(t * 3.1) * 0.22 * dt; }
+      state.pitch = U.clamp(state.pitch, -1.05, 1.05); state.roll = U.clamp(state.roll, -1.18, 1.18);
+      // energy: thrust - drag - gravity along flight path
+      const dv = thrust - dragK * speed * speed - G_ACC * Math.sin(state.pitch) * 0.55;
+      state.speed = Math.max(4, speed + dv * dt);
+      const sinkExtra = state.stall ? (stallV - speed) * 0.55 + 2.2 : 0;
+      state.vy = state.speed * Math.sin(state.pitch) - sinkExtra * (1 - 0.55 * ge);
+      state.x += (state.speed * Math.cos(state.pitch) * fwdHx + wx) * dt;
+      state.z += (state.speed * Math.cos(state.pitch) * fwdHz + wz) * dt;
+      state.y += state.vy * dt;
+      const gy = Math.max(0, T.heightAt(state.x, state.z));
+      state.agl = Math.max(0, state.y - AP.PLANE_H - gy);
+      if (state.y - AP.PLANE_H <= gy + 0.04) { contact(state, gy); }
+      // contrail / wake ribbons: wingtip vortices + engine exhaust tracers
+      if (!state.crashed) {
+        state.trailAcc += dt;
+        if (state.trailAcc >= 0.055) {
+          state.trailAcc = 0;
+          const b = M.basis(state.yaw, state.pitch, state.roll);
+          for (let k = 0; k < 4; k++) {
+            const lp = AP.World.plane.trailPts[k];
+            const w = [lp[0] * b.R[0] + lp[1] * b.U[0] - lp[2] * b.F[0], lp[0] * b.R[1] + lp[1] * b.U[1] - lp[2] * b.F[1], lp[0] * b.R[2] + lp[1] * b.U[2] - lp[2] * b.F[2]];
+            const arr = state.trails[k]; arr.push({ x: state.x + w[0], y: state.y + w[1], z: state.z + w[2] });
+            if (arr.length > 56) arr.shift();
+          }
+        }
+      }
+    }
+    if (state.damage >= 100 && !state.crashed) crash(state, 'crash.structure');
+    state.shake = U.clamp(state.turb * 0.9 + (state.stall && !state.onGround ? 0.6 : 0) + (state.onGround ? state.groundSpeed / 75 * 0.16 : 0) + (over ? 0.12 : 0), 0, 1.5);
+  };
+
+  // Wind readout relative to the nose: returns arrow angle (rad, clockwise from nose) and components in knots.
+  F.windRel = function (s) {
+    const dx = s.wind.x, dz = s.wind.z, mag = Math.hypot(dx, dz);
+    const fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = Math.cos(s.yaw), rz = Math.sin(s.yaw);
+    const head = -(dx * fx + dz * fz), cross = dx * rx + dz * rz; // head: headwind +, cross: from right +
+    // angle of the "wind blows toward" vector relative to the nose (0 = from ahead, +PI/2 = from right)
+    return { mag: mag / KT, head: head / KT, cross: cross / KT, relAngle: Math.atan2(cross, -head), fromDir: s.wind.dir, kt: s.wind.kt };
+  };
+
+  AP.Flight = F;
+})(window.AP);

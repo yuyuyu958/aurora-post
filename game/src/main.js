@@ -1,0 +1,412 @@
+// AURORA POST — main.js
+// Bootstrap, input, game loop and state machine ('title' → 'hangar' / 'feats' → 'flight' ↔ 'paused' → 'debrief'),
+// camera rigs (title cover cam, chase, cockpit, orbit, debrief backdrop), staged ?shot= scenes and UI action routing.
+// Exports: AP.GAME (live game state on window). URL params: ?shot=title|flight|landing|debrief, ?lang=en|zh.
+'use strict';
+(function (AP) {
+  const U = AP.U, M = AP.M, D = AP.DATA;
+  const G = { state: 'title', time: 0, clock: 0, last: 0, dt: 0.016, shot: null, shotStaged: false, keys: {}, viewMode: 'chase', lookYaw: 0, lookPitch: 0, bigMap: false, drag: null, camRig: null, ctl: { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false } };
+  window.AP.GAME = G;
+  let glc, hudc, hctx, boot;
+  const K = G.keys;
+
+  // ---------------- Setup ----------------
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    G.cssW = w; G.cssH = h; G.dpr = dpr;
+    glc.width = Math.max(2, Math.round(w * dpr)); glc.height = Math.max(2, Math.round(h * dpr));
+    hudc.width = glc.width; hudc.height = glc.height;
+    G.scale = Math.min(w / 1280, h / 720); G.ox = (w - 1280 * G.scale) / 2; G.oy = (h - 720 * G.scale) / 2;
+    G.aspect = w / h;
+    AP.Renderer.resize && AP.Renderer.resize();
+  }
+
+  function bootGame() {
+    boot = document.getElementById('boot');
+    glc = document.getElementById('gl'); hudc = document.getElementById('hud'); hctx = hudc.getContext('2d');
+    const params = new URLSearchParams(window.location.search);
+    const langParam = params.get('lang');
+    G.shot = params.get('shot');
+    if (['title', 'flight', 'landing', 'debrief'].indexOf(G.shot) < 0) G.shot = null;
+    G.noSave = !!G.shot;
+    AP.DBG = params.get('dbg') || '';
+    resize();
+    window.addEventListener('resize', resize);
+    // ---- world ----
+    const gfx = AP.GL.init(glc);
+    AP.Terrain.init();
+    AP.Terrain.buildMesh();
+    AP.Terrain.buildMap();
+    AP.Mission.initMeta();
+    AP.World.build();
+    AP.Renderer.init(gfx);
+    // ---- profile & language ----
+    G.profile = G.shot ? AP.Mission.newProfile() : AP.Mission.loadProfile();
+    G.lang = langParam === 'zh' ? 'zh' : langParam === 'en' ? 'en' : (G.shot ? 'en' : (G.profile.lang || 'en'));
+    AP.lang = G.lang;
+    G.audio = AP.Audio;
+    bindInput();
+    if (G.shot) {
+      stageShot(G.shot);
+      if (langParam === 'zh') { /* profile language stays */ }
+    } else gotoTitle();
+    if (boot) boot.style.display = 'none';
+    G.last = 0;
+    requestAnimationFrame(frame);
+  }
+
+  // ---------------- State transitions & actions ----------------
+  function gotoTitle() {
+    G.state = 'title'; G.bigMap = false; G.lookYaw = 0; G.lookPitch = 0; G.fxOverride = null;
+    G.profile.selected = U.clamp(G.profile.selected, 0, D.CONTRACTS.length - 1);
+    AP.Mission.stageTitle(G);
+    G.state = 'title';
+  }
+  function selectContract(i) {
+    const n = D.CONTRACTS.length; G.profile.selected = ((i % n) + n) % n;
+    if (!G.noSave) AP.Mission.saveProfile(G.profile);
+    AP.Audio.blip('click');
+  }
+  function startSelected() {
+    const idx = G.profile.selected;
+    if (!AP.Mission.unlocked(G.profile, idx)) { G.toast('warn'); return; }
+    startContract(idx);
+  }
+  function startContract(idx) {
+    G.fxOverride = null; G.shotStaged = false; G.viewMode = 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.bigMap = false; G.camRig = null; G.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
+    AP.Mission.startSortie(G, idx);
+    AP.Audio.blip('ok');
+  }
+  function buyUpgrade(id) {
+    const p = G.profile, u = D.UPGRADES.filter(x => x.id === id)[0];
+    if (!u || p.upgrades[id] || p.money < u.cost) return;
+    p.money -= u.cost; p.upgrades[id] = true; if (!G.noSave) AP.Mission.saveProfile(p); AP.Audio.blip('ring');
+  }
+  function repairPlane() {
+    const p = G.profile, cost = Math.ceil(p.damage) * 3;
+    if (p.damage <= 0 || p.money < cost) return;
+    p.money -= cost; p.damage = 0; if (!G.noSave) AP.Mission.saveProfile(p); AP.Audio.blip('ok');
+  }
+  function adjustFuel(d) { G.profile.fuelLoad = U.clamp(G.profile.fuelLoad + d, 40, 100); if (!G.noSave) AP.Mission.saveProfile(G.profile); AP.Audio.blip('click'); }
+  function toggleLang() {
+    G.lang = G.lang === 'zh' ? 'en' : 'zh'; AP.lang = G.lang; G.profile.lang = G.lang;
+    if (!G.noSave) AP.Mission.saveProfile(G.profile);
+  }
+  function toggleSound() { AP.Audio.onKey(); const on = AP.Audio.toggle(); G.profile.sound = on; if (!G.noSave) AP.Mission.saveProfile(G.profile); }
+  function debriefActivate(i) {
+    const r = G.report; if (!r || !r.next) return;
+    const ci = r.next[i]; if (ci === undefined) return;
+    if (G.profile && AP.Mission.unlocked(G.profile, ci)) startContract(ci);
+    else { G.profile.selected = ci; gotoTitle(); }
+  }
+  G.onAction = function (id) {
+    AP.Audio.onKey();
+    if (id === 'fly') { AP.Audio.blip('click'); startSelected(); }
+    else if (id.indexOf('card:') === 0) selectContract(parseInt(id.slice(5), 10));
+    else if (id === 'hangar') { G.state = 'hangar'; AP.Audio.blip('click'); }
+    else if (id === 'feats') { G.state = 'feats'; AP.Audio.blip('click'); }
+    else if (id === 'back') { gotoTitle(); AP.Audio.blip('click'); }
+    else if (id.indexOf('buy:') === 0) buyUpgrade(id.slice(4));
+    else if (id === 'fuel-') adjustFuel(-10);
+    else if (id === 'fuel+') adjustFuel(10);
+    else if (id === 'repair') repairPlane();
+    else if (id === 'resume') { if (G.state === 'paused') G.state = 'flight'; }
+    else if (id === 'restart') { startContract(G.contractIdx); }
+    else if (id === 'abort') { gotoTitle(); }
+    else if (id.indexOf('next:') === 0) {
+      const ci = parseInt(id.slice(5), 10), slot = (G.report && G.report.next ? G.report.next : []).indexOf(ci);
+      if (slot >= 0) { G.debriefSel = slot; debriefActivate(slot); }
+    }
+    else if (id === 'board') { gotoTitle(); }
+  };
+  G.toast = function (kind) {
+    if (kind === 'warn') { G.alertPulse = 1.2; G.alertHi = true; AP.Audio.blip('warn'); }
+    else { AP.Audio.blip(kind); }
+  };
+
+  // ---------------- Input ----------------
+  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
+  function logical(e) { return [(e.clientX - G.ox) / G.scale, (e.clientY - G.oy) / G.scale]; }
+  function onKeyDown(code, repeat) {
+    if (repeat) return;
+    AP.Audio.onKey();
+    if (code === 'KeyL') { toggleLang(); return; }
+    if (code === 'KeyN') { toggleSound(); return; }
+    if (code === 'Escape') { onEscape(); return; }
+    switch (G.state) {
+      case 'title':
+        if (code === 'ArrowUp') selectContract(G.profile.selected - 1);
+        else if (code === 'ArrowDown') selectContract(G.profile.selected + 1);
+        else if (code === 'Enter') startSelected();
+        else if (code === 'KeyH') G.onAction('hangar');
+        else if (code === 'KeyT') G.onAction('feats');
+        break;
+      case 'hangar':
+        if (code === 'KeyH') gotoTitle(); else if (code === 'ArrowLeft') adjustFuel(-10); else if (code === 'ArrowRight') adjustFuel(10);
+        break;
+      case 'feats':
+        if (code === 'KeyT') gotoTitle();
+        break;
+      case 'flight':
+        if (code === 'KeyP') { G.state = 'paused'; AP.Audio.blip('click'); }
+        else if (code === 'KeyC') { G.viewMode = G.viewMode === 'chase' ? 'cockpit' : G.viewMode === 'cockpit' ? 'orbit' : 'chase'; AP.Audio.blip('click'); }
+        else if (code === 'KeyF') AP.Flight.toggleFlaps(G.flight);
+        else if (code === 'KeyG') AP.Flight.toggleGear(G.flight);
+        else if (code === 'KeyM') G.bigMap = !G.bigMap;
+        else if (code === 'KeyV') { if (AP.Mission.divert(G)) AP.Audio.blip('warn'); }
+        else if (code === 'Space') { G.dropRequested = true; }
+        break;
+      case 'paused':
+        if (code === 'KeyP') G.state = 'flight';
+        else if (code === 'KeyR') startContract(G.contractIdx);
+        else if (code === 'KeyX') gotoTitle();
+        break;
+      case 'debrief':
+        if (code === 'ArrowLeft') G.debriefSel = (G.debriefSel + 2) % 3;
+        else if (code === 'ArrowRight') G.debriefSel = (G.debriefSel + 1) % 3;
+        else if (code === 'Enter') debriefActivate(G.debriefSel);
+        else if (code === 'Digit1') debriefActivate(0); else if (code === 'Digit2') debriefActivate(1); else if (code === 'Digit3') debriefActivate(2);
+        else if (code === 'KeyB') gotoTitle();
+        break;
+    }
+  }
+  function onEscape() {
+    if (G.state === 'flight') { G.state = 'paused'; }
+    else if (G.state === 'paused') { G.state = 'flight'; }
+    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'debrief') gotoTitle();
+  }
+  function bindInput() {
+    window.addEventListener('keydown', e => {
+      if (HANDLED.indexOf(e.code) >= 0) { if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) >= 0 || G.state === 'title' || G.state === 'paused' || G.state === 'debrief') e.preventDefault(); }
+      K[e.code] = true; onKeyDown(e.code, e.repeat);
+    });
+    window.addEventListener('keyup', e => { K[e.code] = false; });
+    window.addEventListener('blur', () => { for (const k in K) K[k] = false; });
+    hudc.addEventListener('pointermove', e => {
+      const q = logical(e); AP.UI.hx = q[0]; AP.UI.hy = q[1]; G.mouse = { x: q[0], y: q[1] };
+      if (G.drag) {
+        const dx = q[0] - G.drag.lx, dy = q[1] - G.drag.ly; G.drag.lx = q[0]; G.drag.ly = q[1];
+        if (Math.hypot(q[0] - G.drag.sx, q[1] - G.drag.sy) > 5) G.drag.moved = true;
+        if (G.state === 'flight') {
+          G.lookYaw = U.clamp(G.lookYaw + dx * 0.0048, -1.35, 1.35);
+          G.lookPitch = U.clamp(G.lookPitch - dy * 0.0034, -0.32, 0.55);
+          G.lookHoldT = G.clock;
+        }
+      }
+    });
+    hudc.addEventListener('pointerdown', e => {
+      AP.Audio.onKey(); if (hudc.setPointerCapture) { try { hudc.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } }
+      const q = logical(e); AP.UI.hx = q[0]; AP.UI.hy = q[1]; G.mouse = { x: q[0], y: q[1] };
+      if (G.state === 'flight') { G.drag = { sx: q[0], sy: q[1], lx: q[0], ly: q[1], moved: false }; }
+      else G.drag = { sx: q[0], sy: q[1], lx: q[0], ly: q[1], moved: false, click: true };
+    });
+    hudc.addEventListener('pointerup', e => {
+      const q = logical(e); AP.UI.hx = q[0]; AP.UI.hy = q[1];
+      const d = G.drag; G.drag = null;
+      if (!d) return;
+      if (G.state === 'flight') { if (d.moved) G.lookHoldT = G.clock; return; }
+      if (Math.hypot(q[0] - d.sx, q[1] - d.sy) < 8) {
+        const reg = AP.UI.press(q[0], q[1]);
+        if (reg && !reg.disabled) G.onAction(reg.id);
+      }
+    });
+    hudc.addEventListener('pointercancel', () => { G.drag = null; });
+    hudc.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  function readCtl() {
+    const c = G.ctl;
+    c.pitch = ((K.ArrowUp || K.KeyW) ? 1 : 0) - ((K.ArrowDown || K.KeyS) ? 1 : 0);
+    c.roll = ((K.ArrowRight || K.KeyD) ? 1 : 0) - ((K.ArrowLeft || K.KeyA) ? 1 : 0);
+    c.yaw = (K.KeyE ? 1 : 0) - (K.KeyQ ? 1 : 0);
+    c.throttle = ((K.ShiftLeft || K.ShiftRight) ? 1 : 0) - ((K.ControlLeft || K.ControlRight) ? 1 : 0);
+    c.brake = !!K.KeyB;
+  }
+
+  // ---------------- Cameras ----------------
+  function camTitle() {
+    const f = G.flight, b = M.basis(f.yaw, 0, 0), t = G.time;
+    // closer, lower hero framing: the twin-prop fills more of the open left half without touching the route board
+    const ox = -8.8 + Math.sin(t * 0.2) * 0.4, oy = 4.7 + Math.sin(t * 0.16 + 1) * 0.12, oz = 21.2;
+    const tx = 11.2, ty = 2.1, tz = -12.5;
+    const eye = [f.x + b.R[0] * ox + b.U[0] * oy - b.F[0] * oz, f.y + b.U[1] * oy, f.z + b.R[2] * ox + b.U[2] * oy - b.F[2] * oz];
+    const tgt = [f.x + b.R[0] * tx + b.U[0] * ty - b.F[0] * tz, f.y + b.U[1] * ty, f.z + b.R[2] * tx + b.U[2] * ty - b.F[2] * tz];
+    return AP.Camera.make(eye, tgt, [0, 1, 0], 50, G.aspect, 0, 0.6, 46000);
+  }
+  function camChase(f, dt) {
+    const t = G.time;
+    if (!G.camRig) G.camRig = { yaw: f.yaw, x: 0, y: 0, z: 0, fov: 61, init: false };
+    const rig = G.camRig;
+    const k = rig.init ? U.expK(4.2, dt) : 1;
+    rig.yaw = U.lerpAngle(rig.yaw, f.yaw, k);
+    const ly = rig.yaw + G.lookYaw, lp = G.lookPitch;
+    const dist = 21.5 + U.clamp(f.speed - 45, 0, 35) * 0.06;
+    const ex = f.x - Math.sin(ly) * dist * Math.cos(lp * 0.7), ez = f.z + Math.cos(ly) * dist * Math.cos(lp * 0.7), ey = f.y + 5.2 + lp * 13 + dist * Math.sin(lp * 0.7);
+    const kp = rig.init ? U.expK(7.5, dt) : 1;
+    rig.x = U.lerp(rig.x, ex, kp); rig.y = U.lerp(rig.y, ey, kp); rig.z = U.lerp(rig.z, ez, kp);
+    rig.fov = U.lerp(rig.fov, 60 + U.clamp((f.speed - 55) * 0.25, -5, 9), rig.init ? U.expK(2, dt) : 1);
+    rig.init = true;
+    const sh = (f.shake || 0) * 0.4;
+    const sx = (U.noise2(t * 23.1, 3.7) - 0.5) * 2 * sh, sy = (U.noise2(t * 19.3, 9.1) - 0.5) * 2 * sh;
+    const fx = Math.sin(rig.yaw), fz = -Math.cos(rig.yaw), rx = Math.cos(rig.yaw), rz = Math.sin(rig.yaw);
+    const eye = [rig.x + rx * sx + Math.sin(t * 0.55) * 0.12, rig.y + sy + Math.sin(t * 0.42 + 1) * 0.1, rig.z + rz * sx];
+    const ahead = 13 + f.speed * 0.11;
+    const tgt = [f.x + fx * ahead, f.y + 1.7 + Math.sin(f.pitch) * 2.5 + (f.onGround ? 0.9 : 0), f.z + fz * ahead];
+    return AP.Camera.make(eye, tgt, [0, 1, 0], rig.fov, G.aspect, f.roll * 0.1);
+  }
+  function camCockpit(f) {
+    const t = G.time, b = M.basis(f.yaw + G.lookYaw * 0.8, f.pitch - 0.07 + G.lookPitch * 0.8, f.roll);
+    const eye = [f.x + b.U[0] * 1.9 + b.F[0] * 1.5, f.y + b.U[1] * 1.9 + b.F[1] * 1.5, f.z + b.U[2] * 1.9 + b.F[2] * 1.5];
+    const sh = (f.shake || 0) * 0.05, sy = (U.noise2(t * 22, 1) - 0.5) * sh * 2, sxp = (U.noise2(t * 18, 4) - 0.5) * sh * 2;
+    const dir = U.vnorm([b.F[0] + b.R[0] * sxp, b.F[1] + sy, b.F[2] + b.R[2] * sxp]);
+    return AP.Camera.make(eye, [eye[0] + dir[0] * 200, eye[1] + dir[1] * 200, eye[2] + dir[2] * 200], [0, 1, 0], 70, G.aspect, f.roll + sxp * 0.6, 0.25, 46000);
+  }
+  function camOrbit(f) {
+    const t = G.time, a = t * 0.22 + 0.7, rad = 27 + 3 * Math.sin(t * 0.13);
+    const eye = [f.x + Math.sin(a) * rad, f.y + 6.2 + 2 * Math.sin(t * 0.17), f.z + Math.cos(a) * rad];
+    return AP.Camera.make(eye, [f.x, f.y + 0.8, f.z], [0, 1, 0], 50, G.aspect, 0, 0.6, 46000);
+  }
+  function camDebriefBg() {
+    const t = G.time, eye = [1250 + Math.sin(t * 0.05) * 30, 150 + Math.sin(t * 0.07) * 6, 2050], tgt = [1700, 235, -2800];
+    return AP.Camera.make(eye, tgt, [0, 1, 0], 46, G.aspect, 0, 1, 46000);
+  }
+  function updateCamera(dt) {
+    const st = G.state;
+    if (st === 'title' || st === 'hangar' || st === 'feats') G.cam = camTitle();
+    else if (st === 'debrief') G.cam = camDebriefBg();
+    else if (st === 'paused') { if (!G.cam) G.cam = camChase(G.flight, 0); }
+    else {
+      const f = G.flight;
+      if (G.viewMode === 'cockpit') G.cam = camCockpit(f);
+      else if (G.viewMode === 'orbit') G.cam = camOrbit(f);
+      else G.cam = camChase(f, dt);
+    }
+  }
+
+  // ---------------- Scene assembly ----------------
+  function planeVisual(f, rpm, titleLike) {
+    const pl = {
+      x: f.x, y: f.y, z: f.z, yaw: f.yaw, pitch: f.pitch, roll: f.roll, throttle: f.throttle, rpm: rpm,
+      propAngle: f.propAngle || 0, gear: f.gear, flaps: f.flaps, rollIn: f.rollIn || 0, pitchIn: f.pitchIn || 0, yawIn: f.yawIn || 0,
+      landingLight: f.landingLight !== false, crashed: f.crashed, trails: f.trails
+    };
+    return pl;
+  }
+  function buildScene(dt) {
+    const st = G.state, f = G.flight;
+    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null };
+    if (st === 'debrief' || !f) return scene;
+    if (st === 'title' || st === 'hangar' || st === 'feats') {
+      f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
+      scene.plane = planeVisual(f, 0.5 + 0.08 * Math.sin(G.time * 0.8), true);
+      scene.plane.trails = null;
+      return scene;
+    }
+    const M_ = G.mission, rpmV = st === 'paused' ? 0.3 : (f.onGround && !f.landed && f.throttle < 0.05 ? 0.18 : 0.25 + f.throttle * 0.75);
+    f.propAngle = (f.propAngle || 0) + dt * (6 + rpmV * 100) * (st === 'paused' ? 0.2 : (G.shotStaged ? 0.45 : 1));
+    const pl = planeVisual(f, rpmV, false);
+    if (G.viewMode === 'cockpit' && st !== 'paused') { pl.pitchIn = G.ctl.pitch; pl.rollIn = G.ctl.roll; pl.yawIn = G.ctl.yaw; }
+    scene.plane = pl;
+    scene.destApId = M_.destAp ? M_.destAp.id : null;
+    const it = M_.items[M_.idx];
+    if (!f.crashed && it) {
+      for (let i = M_.idx; i < M_.items.length; i++) {
+        const q = M_.items[i];
+        if (q.type === 'ring') { scene.rings.push({ x: q.x, y: q.y, z: q.z, nx: q.nx, nz: q.nz, r: q.r, active: i === M_.idx }); if (i > M_.idx) break; }
+        else break;
+      }
+      if (it.type === 'drop' && M_.phase === 'route') scene.dropZone = { x: it.x, z: it.z, gy: it.gy, r: it.r };
+      if (M_.dropPod) scene.dropPod = M_.dropPod;
+    }
+    const storm = M_.storm ? { x: M_.storm.x, z: M_.storm.z, r: M_.storm.r, intensity: M_.storm.intensity } : null;
+    scene.weather.storm = storm;
+    if (G.shotStaged && G.fxOverride) { scene.weather.precip = G.fxOverride.precip; scene.weather.amount = G.fxOverride.amount; }
+    else if (!f.landed && f.inStorm > 0.12) { scene.weather.precip = 'rain'; scene.weather.amount = U.clamp(f.inStorm * 1.15, 0, 1); }
+    return scene;
+  }
+
+  // ---------------- Staged screenshot scenes ----------------
+  function stageShot(kind) {
+    G.shotStaged = true; G.fxOverride = null;
+    if (kind === 'title') {
+      AP.Mission.stageTitle(G); G.state = 'title'; G.profile.selected = 0;
+      G.camRig = null; updateCamera(0);
+    } else if (kind === 'flight') {
+      AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.03; G.lookPitch = 0; G.shotStaged = true;
+      updateCamera(0.016); updateCamera(0.016);
+    } else if (kind === 'landing') {
+      AP.Mission.stageLanding(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.13; G.lookPitch = 0; G.shotStaged = true;
+      updateCamera(0.016); updateCamera(0.016);
+    } else if (kind === 'debrief') {
+      AP.Mission.stageDebrief(G); G.state = 'debrief'; G.debriefSel = 0; G.cam = camDebriefBg();
+    }
+  }
+
+  // ---------------- Frame ----------------
+  function update(dt) {
+    const st = G.state, f = G.flight;
+    G.alertPulse = Math.max(0, (G.alertPulse || 0) - dt * 3.5);
+    if (st === 'flight') {
+      if (G.shotStaged) { /* frozen physics, living visuals */ }
+      else {
+        readCtl();
+        f.pitchIn = G.ctl.pitch; f.rollIn = G.ctl.roll; f.yawIn = G.ctl.yaw;
+        if (G.drag == null && G.lookHoldT !== undefined && G.clock - G.lookHoldT > 0.45) { const d = U.expK(1.4, dt); G.lookYaw = U.lerp(G.lookYaw, 0, d); G.lookPitch = U.lerp(G.lookPitch, 0, d); }
+        AP.Mission.update(G, dt);
+        if (f && f.onGround) { for (let k = 0; k < 4; k++) f.trails[k].length = 0; }
+        if (f) { const rr = f.touchdown; if (rr) { f.pitchIn = 0; f.rollIn = 0; f.yawIn = 0; } }
+      }
+    }
+    updateCamera(dt);
+  }
+
+  let uiCursor = '';
+  function frame(now) {
+    requestAnimationFrame(frame);
+    G.frames = (G.frames || 0) + 1;
+    const ts = (now || 0) / 1000; let dt = G.last ? ts - G.last : 0.016; G.last = ts;
+    if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
+    G.dt = dt; G.clock += dt; G.time += dt * (G.state === 'paused' ? 0.15 : 1);
+    try {
+      // Staged screenshot mode: the WebGL scene is rendered once; later rAF ticks only repaint the 2D HUD
+      // (keeps the compositor presenting while virtual time fast-forwards on software rasterisers).
+      if (!(G.shot && G.frames > 1)) {
+        update(dt);
+        const scene = buildScene(dt);
+        AP.Renderer.render(scene);
+        if (G.shot && !G.snap) { // freeze the rendered 3D frame for cheap subsequent composite ticks
+          const sc = document.createElement('canvas'); sc.width = glc.width; sc.height = glc.height;
+          sc.getContext('2d').drawImage(glc, 0, 0); G.snap = sc;
+        }
+      }
+      paintHud();
+      AP.Audio.update(G);
+    } catch (err) {
+      if (!G._errShown) { G._errShown = true; console.error(err); if (boot) { boot.style.display = 'flex'; boot.style.textAlign = 'left'; boot.textContent = 'ERROR: ' + (err && err.stack ? err.stack : err); } }
+    }
+  }
+
+  // ---- 2D overlay: HUD / menus for the current state ----
+  function paintHud() {
+    const ctx = hctx, st = G.state;
+    ctx.setTransform(G.dpr, 0, 0, G.dpr, 0, 0); ctx.clearRect(0, 0, G.cssW, G.cssH);
+    if (G.snap) ctx.drawImage(G.snap, 0, 0, G.cssW, G.cssH);
+    ctx.setTransform(G.dpr * G.scale, 0, 0, G.dpr * G.scale, G.dpr * G.ox, G.dpr * G.oy);
+    AP.UI.hot = [];
+    if (st === 'title') AP.Screens.drawTitle(ctx, G);
+    else if (st === 'hangar') AP.Screens.drawHangar(ctx, G);
+    else if (st === 'feats') AP.Screens.drawFeats(ctx, G);
+    else if (st === 'flight' || st === 'paused') { AP.HUD.draw(ctx, G); if (st === 'paused') AP.Screens.drawPause(ctx, G); }
+    else if (st === 'debrief') AP.Screens.drawDebrief(ctx, G);
+    const reg = st === 'flight' ? null : AP.UI.press(AP.UI.hx, AP.UI.hy);
+    const cur = reg && !reg.disabled ? 'pointer' : st === 'flight' ? (G.drag ? 'grabbing' : 'crosshair') : 'default';
+    if (cur !== uiCursor) { uiCursor = cur; hudc.style.cursor = cur; }
+  }
+
+  window.addEventListener('load', function () {
+    try { bootGame(); }
+    catch (err) {
+      console.error(err);
+      const b = document.getElementById('boot'); if (b) { b.style.display = 'flex'; b.style.textAlign = 'left'; b.style.fontSize = '13px'; b.style.padding = '20px'; b.textContent = 'ERROR: ' + (err && err.stack ? err.stack : err); }
+    }
+  });
+})(window.AP);

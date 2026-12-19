@@ -1,0 +1,723 @@
+// AURORA POST — renderer.js
+// Custom WebGL 1 renderer: gradient sky dome with stars/moon, animated sea with shallows, foam and
+// moon glitter, vertex-coloured terrain, lit meshes, additive aurora curtains, billboard sprite
+// batches (town & runway lights, clouds, precipitation, prop blur, glows), lighthouse beams, gates, plane.
+// Exports: AP.Camera (make(pos, target, up, fov, aspect, roll, near, far), project(cam, x, y, z))
+// and AP.Renderer (init(gfx), render(scene), sprite(kind,...), drawPlane, collectSprites).
+'use strict';
+(function (AP) {
+  const U = AP.U, M = AP.M, D = AP.DATA;
+  const R = {};
+  let gl, lit, addP, skyP, seaP, aurP, sprP, I4;
+  const MOON = U.vnorm([-0.067, 0.242, -0.968]);              // moon toward azimuth 356°, elevation 14° (framed in all hero shots)
+  const SUNSET = [-0.9397, 0.342];                             // horizon azimuth of the last warm light (west-southwest)
+  const WARM = U.vnorm([-0.72, 0.3, 0.45]);                    // low afterglow key light (warms left/rear surfaces at dusk)
+  const FILL = U.vnorm([-0.25, 0.35, 0.9]);                    // soft viewer-side fill/rim for south-facing island slopes
+  const FOG_BASE = [0.055, 0.145, 0.23], FOG_STORM = [0.04, 0.055, 0.10];
+  const Q = { solid: [], add: [] };
+
+  // ---------------- Camera ----------------
+  AP.Camera = {
+    make(pos, target, up, fovDeg, aspect, roll, near, far) {
+      let upv = up || [0, 1, 0];
+      if (roll) { // roll the up vector around the view axis (camera shake / cockpit lean)
+        const f = U.vnorm(U.vsub(target, pos)), c = Math.cos(roll), s = Math.sin(roll);
+        const side = U.vcross(f, upv);
+        upv = [upv[0] * c + side[0] * s, upv[1] * c + side[1] * s, upv[2] * c + side[2] * s];
+      }
+      const nearV = near || 0.6, farV = far || 46000;
+      const view = M.lookAt(pos, target, upv), proj = M.perspective(U.rad(fovDeg), aspect, nearV, farV);
+      const vp = M.mul(proj, view);
+      return { eye: pos, target, fov: fovDeg, aspect, near: nearV, far: farV, view, proj, vp,
+        right: [view[0], view[4], view[8]], up: [view[1], view[5], view[9]], fwd: [-view[2], -view[6], -view[10]] };
+    },
+    // Project a world point into logical 1280x720 HUD space.
+    project(cam, x, y, z) {
+      const v = U.xform(cam.vp, [x, y, z]);
+      if (v[3] <= 0.05) return { ok: false, front: false, x: 0, y: 0 };
+      const nx = v[0] / v[3], ny = v[1] / v[3];
+      return { ok: true, front: true, x: (nx * 0.5 + 0.5) * 1280, y: (1 - (ny * 0.5 + 0.5)) * 720, nx, ny };
+    }
+  };
+
+  // ---------------- Shaders ----------------
+  const VS_LIT = `
+precision highp float;
+attribute vec3 aPos; attribute vec3 aNormal; attribute vec4 aColor;
+uniform mat4 uVP, uModel; varying vec4 vCol; varying vec3 vN, vW; varying float vEm;
+void main(){ vec4 w = uModel * vec4(aPos, 1.0); vW = w.xyz; vN = mat3(uModel) * aNormal; vCol = aColor; vEm = aColor.a; gl_Position = uVP * w; }`;
+  const FS_LIT = `
+precision highp float;
+varying vec4 vCol; varying vec3 vN, vW; varying float vEm;
+uniform vec3 uCam, uMoonDir, uAmb, uMoonCol, uFogCol, uWarmDir, uWarmCol, uFillDir, uFillCol; uniform float uFog; uniform vec4 uTint;
+void main(){
+  vec3 n = normalize(vN); float d = max(dot(n, uMoonDir), 0.0); float wd = max(dot(n, uWarmDir), 0.0); float hemi = 0.55 + 0.45 * n.y;
+  float fd = max(dot(n, uFillDir), 0.0);
+  float em = clamp(vEm, 0.0, 1.0); vec3 base = vCol.rgb * uTint.rgb;
+  // ambient hemisphere + moon + low western afterglow + soft viewer-side fill/rim so shaded island faces stay readable at night
+  vec3 litc = base * (uAmb * hemi + uMoonCol * d * 1.12 + uWarmCol * wd + uFillCol * (0.32 + 0.68 * fd));
+  vec3 col = mix(litc, base * 1.22, em);
+  float f = 1.0 - exp(-distance(vW, uCam) * uFog);
+  col = mix(col, uFogCol, f * (1.0 - 0.62 * em));
+  gl_FragColor = vec4(col, 1.0);
+}`;
+  const VS_ADD = `
+precision highp float;
+attribute vec3 aPos; attribute vec4 aColor; uniform mat4 uVP, uModel; varying vec4 vC;
+void main(){ gl_Position = uVP * uModel * vec4(aPos, 1.0); vC = aColor; }`;
+  const FS_ADD = `
+precision highp float;
+varying vec4 vC; void main(){ gl_FragColor = vec4(vC.rgb, vC.a); }`;
+  const VS_SKY = `
+precision highp float;
+attribute vec2 aPos; varying vec2 vP; void main(){ vP = aPos; gl_Position = vec4(aPos, 0.9999, 1.0); }`;
+  const FS_SKY = `
+precision highp float;
+varying vec2 vP;
+uniform vec3 uFwd, uRight, uUp, uMoonDir, uMoonCol, uFogCol; uniform vec2 uSunDir, uStormDir;
+uniform float uTanHalf, uAspect, uTime, uStorm, uStormAmt, uFlash;
+float hash(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+void main(){
+  vec3 dir = normalize(uFwd + uRight * (vP.x * uAspect * uTanHalf) + uUp * (vP.y * uTanHalf));
+  float h = dir.y, hh = max(h, 0.0);
+  vec3 zen = vec3(0.008, 0.015, 0.068), mid = vec3(0.026, 0.060, 0.180), hor = uFogCol;
+  vec3 col = mix(hor, mid, smoothstep(0.0, 0.26, hh));
+  col = mix(col, zen, smoothstep(0.20, 0.82, hh));
+  vec2 dh = normalize(dir.xz + vec2(1e-4, 1e-4));
+  float sunAz = pow(max(dot(dh, uSunDir), 0.0), 3.0);
+  float band = exp(-hh * 9.5);
+  col += vec3(0.95, 0.42, 0.16) * band * (0.13 + 0.42 * sunAz);
+  col += vec3(0.55, 0.22, 0.35) * exp(-hh * 5.0) * 0.10;   // lingering violet dusk
+  // storm mass darkens the sky toward the front's azimuth
+  float sAz = pow(max(dot(dh, uStormDir), 0.0), 2.0) * smoothstep(0.62, 0.0, hh);
+  col = mix(col, vec3(0.03, 0.038, 0.07), clamp(sAz * uStormAmt, 0.0, 0.85));
+  col += vec3(0.55, 0.65, 0.92) * uFlash * (0.25 + 0.75 * sAz);
+  // aurora haze to the north
+  float north = max(dot(dh, vec2(0.0, -1.0)), 0.0);
+  float ag = pow(north, 2.0) * exp(-abs(hh - 0.27) * 7.0);
+  col += vec3(0.04, 0.36, 0.28) * ag * (0.5 + 0.35 * sin(dir.x * 7.0 + uTime * 0.25)) * (1.0 - uStorm * 0.6);
+  col = mix(col, uFogCol, smoothstep(0.0, -0.035, h));
+  // stars
+  vec3 sd = dir * 190.0; vec3 cell = floor(sd); vec3 f = fract(sd) - 0.5;
+  float hsh = hash(cell);
+  vec3 sp = (vec3(fract(hsh * 91.7), fract(hsh * 17.3), fract(hsh * 57.1)) - 0.5) * 0.55;
+  float star = smoothstep(0.13, 0.0, length(f - sp)) * step(0.67, hsh);
+  float tw = 0.6 + 0.4 * sin(uTime * (1.5 + fract(hsh * 7.0) * 3.0) + hsh * 30.0);
+  col += vec3(0.78, 0.88, 1.0) * star * tw * smoothstep(0.03, 0.3, h) * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.7) * 1.7;
+  // moon: crisp disc with soft maria, halo and wide veil
+  float md = dot(dir, uMoonDir);
+  float disc = smoothstep(0.99930, 0.99956, md);
+  float maria = 0.84 + 0.16 * sin((dir.x - uMoonDir.x) * 900.0 + 0.6) * sin((dir.y - uMoonDir.y) * 760.0 + 1.3);
+  float halo = pow(max(md, 0.0), 1100.0) * 0.5 + pow(max(md, 0.0), 70.0) * 0.14 + pow(max(md, 0.0), 9.0) * 0.035;
+  vec3 mcol = uMoonCol * (disc * 1.55 * maria + halo);
+  col += mcol * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.45);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+  const VS_SEA = `
+precision highp float;
+attribute vec3 aPos; uniform mat4 uVP; varying vec3 vW;
+void main(){ vW = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
+  const FS_SEA = `
+precision highp float;
+varying vec3 vW;
+uniform float uTime, uFog, uStorm; uniform vec3 uCam, uMoonDir, uMoonCol, uFogCol; uniform vec3 uShallow[8];
+void main(){
+  vec2 w = vW.xz; float t = uTime; float chop = 1.0 + uStorm * 0.9;
+  vec2 g = vec2(0.0);
+  // calm, long-wavelength swell so the moon path stays a soft ribbon instead of aliasing into moire sparkle
+  float f1 = w.x * 0.042 + w.y * 0.011 + t * 0.75; g += vec2(0.042, 0.011) * cos(f1) * 0.80;
+  float f2 = w.y * 0.058 - w.x * 0.018 - t * 0.55; g += vec2(-0.018, 0.058) * cos(f2) * 0.50;
+  float f3 = (w.x + w.y) * 0.105 + t * 1.2; g += vec2(0.105, 0.105) * cos(f3) * 0.19;
+  float f4 = w.x * 0.23 - w.y * 0.19 + t * 1.7; g += vec2(0.23, -0.19) * cos(f4) * (0.075 * chop);
+  vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
+  vec3 V = normalize(uCam - vW);
+  float fres = pow(1.0 - max(dot(V, n), 0.0), 4.0);
+  vec3 R = reflect(-V, n);
+  vec3 skyRef = mix(vec3(0.048, 0.135, 0.225), vec3(0.012, 0.028, 0.095), clamp(R.y * 2.2, 0.0, 1.0));
+  float nAz = max(dot(normalize(R.xz + vec2(1e-4, 1e-4)), vec2(0.0, -1.0)), 0.0);
+  float aur = pow(nAz, 3.0) * exp(-max(R.y, 0.0) * 4.0) * (0.6 + 0.4 * sin(R.x * 9.0 + t * 0.3));
+  // moon path: wide soft streak + gentle slow-breathing brightening + a restrained hot core
+  float md = max(dot(R, uMoonDir), 0.0);
+  float streak = pow(md, 64.0) * 0.62 + pow(md, 16.0) * 0.07;
+  float core = pow(md, 720.0) * 1.25;
+  float glit = 0.72 + 0.28 * sin(w.x * 0.17 + w.y * 0.11 + t * 0.95) * sin(w.x * 0.06 - w.y * 0.15 - t * 0.55);
+  vec3 col = mix(vec3(0.012, 0.037, 0.088), skyRef + vec3(0.03, 0.20, 0.19) * aur * 0.75, clamp(fres * 0.82, 0.0, 1.0));
+  col += uMoonCol * (streak * glit * 0.9 + core * (0.5 + 0.5 * glit)) * (1.0 - uStorm * 0.45);
+  float sh = 0.0, foam = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float r = uShallow[i].z; vec2 c = uShallow[i].xy; float d = distance(w, c) / r;
+    sh = max(sh, smoothstep(1.16, 0.72, d));
+    float e = smoothstep(0.86 + 0.05 * sin(w.x * 0.05 + t), 1.0, d) * (1.0 - smoothstep(1.0, 1.07, d));
+    foam = max(foam, e);
+  }
+  col = mix(col, vec3(0.028, 0.19, 0.21), sh * 0.42 * (0.6 + 0.4 * fres));
+  foam *= 0.5 + 0.5 * sin(w.x * 0.27 + w.y * 0.21 + t * 1.4);
+  col += vec3(0.42, 0.62, 0.68) * max(foam, 0.0) * 0.5;
+  float f = 1.0 - exp(-distance(vW, uCam) * uFog * 0.78);
+  col = mix(col, uFogCol, f);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+  const VS_AUR = `
+precision highp float;
+attribute vec3 aPos; attribute vec2 aUV; uniform mat4 uVP; varying vec2 vUV;
+void main(){ vUV = aUV; gl_Position = uVP * vec4(aPos, 1.0); }`;
+  const FS_AUR = `
+precision highp float;
+varying vec2 vUV; uniform float uTime, uFade;
+void main(){
+  float u = vUV.x, v = vUV.y;
+  float fold = 0.5 + 0.5 * sin(u * 10.0 + uTime * 0.22 + sin(u * 3.0 + uTime * 0.1) * 1.8 + v * 1.8);
+  float fold2 = 0.5 + 0.5 * sin(u * 4.6 - uTime * 0.14 + 1.7 + v * 0.6);
+  float waves = 0.10 + 0.90 * smoothstep(0.30, 0.82, fold * (0.45 + 0.75 * fold2) * 1.55);
+  // softened rays (lower contrast, two beating frequencies) tame saturated banding near the top of the curtains
+  float rays = 0.72 + 0.20 * sin(u * 62.0 + v * 4.0 + uTime * 0.8) * sin(u * 23.0 - uTime * 0.45 + v * 2.5)
+             + 0.08 * sin(u * 19.0 + v * 2.0 + uTime * 0.35);
+  float edge = smoothstep(0.0, 0.05, v) * pow(1.0 - v, 1.02);
+  float alpha = clamp(waves * rays, 0.0, 1.0) * edge * uFade;
+  vec3 cLow = vec3(0.13, 0.95, 0.68), cMid = vec3(0.24, 0.80, 0.94), cTop = vec3(0.70, 0.40, 0.94);
+  vec3 col = mix(cLow, cMid, smoothstep(0.0, 0.3, v)); col = mix(col, cTop, smoothstep(0.36, 0.82, v));
+  gl_FragColor = vec4(col * (0.88 + 0.40 * rays), clamp(alpha * 1.2, 0.0, 1.0));
+}`;
+  const VS_SPR = `
+precision highp float;
+attribute vec3 aC; attribute vec2 aCorner; attribute vec4 aCol; attribute vec2 aTS;
+uniform mat4 uVP; uniform vec3 uRight, uUp, uCam; uniform float uFogS;
+varying vec2 vUV; varying vec4 vCol; varying float vFade;
+void main(){
+  float s = sin(aTS.y), c = cos(aTS.y);
+  vec2 r = vec2(aCorner.x * c - aCorner.y * s, aCorner.x * s + aCorner.y * c);
+  vec3 p = aC + (uRight * r.x + uUp * r.y) * aTS.x;
+  gl_Position = uVP * vec4(p, 1.0);
+  vUV = aCorner * 0.5 + 0.5; vCol = aCol; vFade = exp(-distance(aC, uCam) * uFogS);
+}`;
+  const FS_SPR = `
+precision highp float;
+uniform sampler2D uTex; uniform float uFogMix; varying vec2 vUV; varying vec4 vCol; varying float vFade;
+void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); gl_FragColor = vec4(vCol.rgb * t.rgb, vCol.a * t.a * f); }`;
+
+  // ---------------- GL resources ----------------
+  const CORN = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
+  const BATCH = { glow: 14000, soft: 7000, disc: 80, streak: 3000, mark: 3000 }; // sprite capacities
+  const batch = {};
+  function makeBatch(name, tex, additive) {
+    const b = { data: new Float32Array(BATCH[name] * 66), n: 0, buf: gl.createBuffer(), tex, additive };
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.bufferData(gl.ARRAY_BUFFER, b.data.byteLength, gl.DYNAMIC_DRAW);
+    batch[name] = b;
+  }
+  R.sprite = function (kind, x, y, z, size, r, g, b, a, rot) {
+    const bt = batch[kind]; if (bt.n >= BATCH[kind]) return;
+    const o = bt.n * 66, d = bt.data, ro = rot || 0;
+    for (let k = 0; k < 6; k++) {
+      const c = CORN[k], q = o + k * 11;
+      d[q] = x; d[q + 1] = y; d[q + 2] = z; d[q + 3] = c[0]; d[q + 4] = c[1]; d[q + 5] = r; d[q + 6] = g; d[q + 7] = b; d[q + 8] = a; d[q + 9] = size; d[q + 10] = ro;
+    }
+    bt.n++;
+  };
+  function flushBatch(name, cam, env) {
+    const bt = batch[name];
+    if (AP.DBG && ((name === 'soft' && AP.DBG.indexOf('c') >= 0) || (name === 'glow' && AP.DBG.indexOf('g') >= 0) || (name === 'disc' && AP.DBG.indexOf('p') >= 0))) { bt.n = 0; return; }
+    if (bt.n === 0) return;
+    gl.useProgram(sprP.prog); setAttribs(4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bt.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, bt.data.subarray(0, bt.n * 66));
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 44, 0); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 44, 12);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 44, 20); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 44, 36);
+    gl.uniformMatrix4fv(sprP.u.uVP, false, cam.vp);
+    gl.uniform3f(sprP.u.uRight, cam.right[0], cam.right[1], cam.right[2]);
+    gl.uniform3f(sprP.u.uUp, cam.up[0], cam.up[1], cam.up[2]);
+    gl.uniform3f(sprP.u.uCam, cam.eye[0], cam.eye[1], cam.eye[2]);
+    gl.uniform1f(sprP.u.uFogS, 0.00009); gl.uniform1f(sprP.u.uFogMix, name === 'glow' ? 0.55 : 0.8);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, bt.tex); gl.uniform1i(sprP.u.uTex, 0);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, bt.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false); gl.drawArrays(gl.TRIANGLES, 0, bt.n * 6); gl.depthMask(true); gl.disable(gl.BLEND);
+    bt.n = 0;
+  }
+
+  // ---------------- Procedural geometry for renderer-owned things ----------------
+  function buildAurora() {
+    Q.aurTri = [];
+    const curtains = [
+      { z: -9200, a: 1050, y: 1900, h: 2600, seed: 0.0 }, { z: -8300, a: 1500, y: 2150, h: 2000, seed: 1.3 },
+      { z: -7500, a: 950, y: 1850, h: 1800, seed: 2.1 }, { z: -10200, a: 1200, y: 2500, h: 2800, seed: 3.4 }
+    ];
+    const pos = [], uv = [], N = 64, X0 = -13500, X1 = 13500;
+    curtains.forEach(c => {
+      const idx = pos.length / 3;
+      for (let i = 0; i <= N; i++) {
+        const x = X0 + (X1 - X0) * i / N;
+        const z = c.z + c.a * Math.sin(x * 0.00062 + c.seed) + c.a * 0.35 * Math.sin(x * 0.0019 + c.seed * 2.1);
+        const yb = c.y + 430 * Math.sin(x * 0.00086 + c.seed * 1.7) + 130 * Math.sin(x * 0.0023 + c.seed * 2.9), hh = c.h * (0.8 + 0.25 * Math.sin(x * 0.0011 + c.seed * 2.3));
+        pos.push(x, yb, z, x, yb + hh, z);
+        const u = x * 0.00042 + c.seed * 2.7; uv.push(u, 0, u, 1);
+      }
+      // non-indexed expansion (strip → triangles)
+      for (let i = 0; i < N; i++) {
+        const b0 = idx + i * 2, t0 = b0 + 1, b1 = b0 + 2, t1 = b0 + 3;
+        (Q.aurTri = Q.aurTri || []).push(b0, t0, b1, b1, t0, t1);
+      }
+    });
+    const order = Q.aurTri, sp = new Float32Array(order.length * 3), su = new Float32Array(order.length * 2);
+    order.forEach((vi, k) => { sp[k * 3] = pos[vi * 3]; sp[k * 3 + 1] = pos[vi * 3 + 1]; sp[k * 3 + 2] = pos[vi * 3 + 2]; su[k * 2] = uv[vi * 2]; su[k * 2 + 1] = uv[vi * 2 + 1]; });
+    return { pos: glBuf(sp), uv: glBuf(su), count: order.length };
+  }
+  function glBuf(arr, usage) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, usage || gl.STATIC_DRAW); return b; }
+  function upMesh(built) { return { pos: glBuf(built.pos), nrm: glBuf(built.nrm), col: glBuf(built.col), count: built.count }; }
+  function upAdd(built) { return { pos: glBuf(built.pos), col: glBuf(built.col), count: built.count }; }
+  function setAttribs(n) { for (let i = 0; i < 4; i++) { if (i < n) gl.enableVertexAttribArray(i); else gl.disableVertexAttribArray(i); } }
+  function bindLit(mesh) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.pos); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.nrm); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 12, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.col); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 16, 0);
+  }
+  function drawLit(mesh, model, tint) {
+    bindLit(mesh); gl.uniformMatrix4fv(lit.u.uModel, false, model || I4);
+    if (tint) gl.uniform4f(lit.u.uTint, tint[0], tint[1], tint[2], 1); else gl.uniform4f(lit.u.uTint, 1, 1, 1, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+  function bindAdd(mesh) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.pos); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.col); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 16, 0);
+  }
+  function useLit() { gl.useProgram(lit.prog); setAttribs(3); }
+  function useAdd() {
+    gl.useProgram(addP.prog); setAttribs(2); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+  }
+  function endAdd() { gl.depthMask(true); gl.disable(gl.BLEND); }
+
+  // ---------------- Clouds & precipitation descriptors ----------------
+  let cloudClusters = [], stormPuffs = [], snowSeeds = [], rainSeeds = [];
+  function buildWeatherData() {
+    const r = U.rng(4242);
+    cloudClusters = [];
+    const nearAp = (x, z, d) => D.AIRPORTS.some(ap => Math.hypot(ap.x - x, ap.z - z) < d);
+    for (let i = 253; i < 268; i++) {
+      let x, z, tries = 0;
+      do { const a = r() * 6.283, rad = 1600 + Math.sqrt(r()) * 5200; x = Math.cos(a) * rad; z = Math.sin(a) * rad; tries++; } while (tries < 12 && nearAp(x, z, 1250));
+      if (nearAp(x, z, 1100)) continue;
+      cloudClusters.push({ x, z, y: 760 + r() * 420, r: 130 + r() * 130, seed: Math.floor(r() * 1e9), low: false });
+    }
+    // hand-placed horizon clouds so title, flight and landing always have depth in the northern sky
+    [[-1500, -5200, 760, 300], [1300, -5600, 840, 260], [2600, -3800, 720, 220], [-3400, -4200, 800, 320], [-2900, -2400, 860, 230],
+      [-5600, 2600, 900, 300], [-500, -6900, 980, 340], [3900, -2600, 760, 240], [-5200, -3600, 820, 250]].forEach(c => cloudClusters.push({ x: c[0], z: c[1], y: c[2], r: c[3], seed: Math.floor(r() * 1e9), low: c[1] > -2500 }));
+    cloudClusters.forEach(c => {
+      const cr = U.rng(c.seed), n = 5 + Math.floor(cr() * 2); c.puffs = [];
+      for (let k = 0; k < n; k++) {
+        const a = cr() * 6.283, rad = Math.pow(cr(), 0.75) * c.r * 0.8;
+        c.puffs.push({ dx: Math.cos(a) * rad * 1.35, dy: (cr() - 0.45) * c.r * 0.32, dz: Math.sin(a) * rad * 0.7, s: c.r * (0.62 + cr() * 0.5), sh: 0.72 + cr() * 0.34 });
+      }
+    });
+    stormPuffs = [];
+    const sr = U.rng(9001);
+    for (let i = 0; i < 13; i++) {
+      const a = sr() * 6.283, rad = Math.pow(sr(), 0.6) * 0.92, n = 5 + Math.floor(sr() * 2);
+      const c = { fx: Math.cos(a) * rad, fz: Math.sin(a) * rad, y: 560 + sr() * 460, r: 250 + sr() * 220, puffs: [] };
+      for (let k = 0; k < n; k++) {
+        const pa = sr() * 6.283, pr = Math.pow(sr(), 0.75) * c.r * 0.8;
+        c.puffs.push({ dx: Math.cos(pa) * pr * 1.35, dy: (sr() - 0.45) * c.r * 0.32, dz: Math.sin(pa) * pr * 0.7, s: c.r * (0.62 + sr() * 0.5), sh: 0.72 + sr() * 0.34 });
+      }
+      stormPuffs.push(c);
+    }
+    const pr = U.rng(777);
+    for (let i = 0; i < 260; i++) snowSeeds.push({ x: pr() * 100, y: pr() * 64, z: pr() * 100, s: 0.1 + pr() * 0.2, ph: pr() * 6.28 });
+    for (let i = 0; i < 300; i++) rainSeeds.push({ x: pr() * 80, y: pr() * 60, z: pr() * 80, s: 0.45 + pr() * 0.45, ph: pr() * 6.28 });
+  }
+
+  // ---------------- Init ----------------
+  R.init = function (gfx) {
+    gl = gfx;
+    I4 = M.ident();
+    lit = AP.GL.program(gl, 'lit', VS_LIT, FS_LIT, ['aPos', 'aNormal', 'aColor']);
+    addP = AP.GL.program(gl, 'add', VS_ADD, FS_ADD, ['aPos', 'aColor']);
+    skyP = AP.GL.program(gl, 'sky', VS_SKY, FS_SKY, ['aPos']);
+    seaP = AP.GL.program(gl, 'sea', VS_SEA, FS_SEA, ['aPos']);
+    aurP = AP.GL.program(gl, 'aurora', VS_AUR, FS_AUR, ['aPos', 'aUV']);
+    sprP = AP.GL.program(gl, 'sprite', VS_SPR, FS_SPR, ['aC', 'aCorner', 'aCol', 'aTS']);
+    const tex = AP.GL.makeSprites(gl);
+    makeBatch('glow', tex.glow, true); makeBatch('soft', tex.cloud, false); makeBatch('disc', tex.disc, false); makeBatch('streak', tex.streak, false); makeBatch('mark', tex.glow, false);
+    // buffers
+    Q.sky = glBuf(new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]));
+    Q.sea = glBuf(new Float32Array([-26000, 0, -26000, 26000, 0, -26000, 26000, 0, 26000, -26000, 0, -26000, 26000, 0, 26000, -26000, 0, 26000]));
+    // Indexed terrain drawn in modest index chunks (some software GL backends mis-draw single 200k+ index calls).
+    const tm = AP.Terrain.mesh, tib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tm.idx, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    Q.terrain = { pos: glBuf(tm.pos), nrm: glBuf(tm.nrm), col: glBuf(tm.col), idx: tib, count: tm.triCount };
+    const W = AP.World;
+    Q.staticMesh = upMesh(W.staticMesh);
+    Q.rings = { teal: upMesh(W.ringTeal), amber: upMesh(W.ringAmber), drop: upMesh(W.dropRing) };
+    Q.beam = upAdd(W.beam); Q.cone = upAdd(W.landingCone); Q.rotor = upMesh(W.rotor);
+    Q.plane = {}; Object.keys(W.plane).forEach(k => {
+      const v = W.plane[k];
+      if (v && v.pos && v.nrm && v.col) Q.plane[k] = upMesh(v);
+    });
+    Q.aurora = buildAurora();
+    Q.trailBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, Q.trailBuf); gl.bufferData(gl.ARRAY_BUFFER, 4 * 2 * 56 * 6 * 7 * 4, gl.DYNAMIC_DRAW);
+    Q.trailData = new Float32Array(4 * 2 * 56 * 6 * 7);
+    buildWeatherData();
+    return R;
+  };
+
+  // ---------------- Frame ----------------
+  R.render = function (scene) {
+    const cam = scene.cam, t = scene.time, pl = scene.plane, W = scene.weather || {};
+    const cw = gl.canvas.width, ch = gl.canvas.height;
+    gl.viewport(0, 0, cw, ch);
+    gl.clearColor(0.02, 0.03, 0.07, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    // ---- environment (fog, storm proximity, lightning, lighting) ----
+    const storm = W.storm || null;
+    let inside = 0, stormAz = [0, -1], stormAmt = 0;
+    const refX = pl ? pl.x : cam.eye[0], refZ = pl ? pl.z : cam.eye[2];
+    if (storm) {
+      const d = Math.hypot(refX - storm.x, refZ - storm.z);
+      inside = (1 - U.smooth(storm.r * 0.5, storm.r * 1.15, d)) * storm.intensity;
+      const cdx = storm.x - cam.eye[0], cdz = storm.z - cam.eye[2], cl = Math.hypot(cdx, cdz) || 1;
+      stormAz = [cdx / cl, cdz / cl]; stormAmt = U.clamp(storm.intensity * 0.95, 0, 1);
+    }
+    if (W.precip === 'rain' && W.amount) inside = Math.max(inside, 0.45 * W.amount);
+    const flash = storm ? storm.intensity * (Math.pow(Math.max(0, Math.sin(t * 0.8 + 2.1)), 60) * 0.75 + Math.pow(Math.max(0, Math.sin(t * 1.9 + 0.6)), 130)) : 0;
+    let inCloud = 0;
+    if (pl) for (let i = 0; i < cloudClusters.length; i++) {
+      const c = cloudClusters[i]; if (Math.hypot(c.x - pl.x, c.z - pl.z) < c.r * 0.7 && Math.abs(pl.y - c.y) < 85) inCloud = Math.max(inCloud, 0.75);
+    }
+    const fogMix = U.sat(inside * 0.75 + inCloud * 0.5), fogD = 0.000102 + inside * 0.00014 + inCloud * 0.0032;
+    const fogCol = [U.lerp(FOG_BASE[0], FOG_STORM[0], fogMix), U.lerp(FOG_BASE[1], FOG_STORM[1], fogMix), U.lerp(FOG_BASE[2], FOG_STORM[2], fogMix)];
+    const ambDark = 1 - inside * 0.28 - inCloud * 0.12;
+    const amb = [(0.29 + flash * 0.5) * ambDark, (0.34 + flash * 0.55) * ambDark, (0.51 + flash * 0.65) * ambDark];
+    const moonCol = [0.66 * (1 - fogMix * 0.35), 0.75 * (1 - fogMix * 0.35), 0.95 * (1 - fogMix * 0.35)];
+    const warmCol = [(0.46 * (1 - fogMix * 0.6) + flash * 0.3), 0.24 * (1 - fogMix * 0.6) + flash * 0.32, 0.10 * (1 - fogMix * 0.6) + flash * 0.4];
+    const fillDim = (1 - fogMix * 0.35) * (1 - inside * 0.45);
+    const fillCol = [(0.27 * fillDim + flash * 0.25), (0.33 * fillDim + flash * 0.28), (0.45 * fillDim + flash * 0.34)];
+    const env = { fogCol, fogD, amb, moonCol, warmCol, fillCol, inside, inCloud, flash, stormAmt };
+    scene._env = env;
+
+    // ---- 1. sky ----
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false);
+    gl.useProgram(skyP.prog); setAttribs(1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, Q.sky); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform3fv(skyP.u.uFwd, cam.fwd); gl.uniform3fv(skyP.u.uRight, cam.right); gl.uniform3fv(skyP.u.uUp, cam.up);
+    gl.uniform3fv(skyP.u.uMoonDir, MOON); gl.uniform3fv(skyP.u.uMoonCol, [0.86, 0.9, 1.0]);
+    gl.uniform3fv(skyP.u.uFogCol, fogCol); gl.uniform2fv(skyP.u.uSunDir, SUNSET); gl.uniform2fv(skyP.u.uStormDir, stormAz);
+    gl.uniform1f(skyP.u.uTanHalf, Math.tan(U.rad(cam.fov) * 0.5)); gl.uniform1f(skyP.u.uAspect, cam.aspect);
+    gl.uniform1f(skyP.u.uTime, t); gl.uniform1f(skyP.u.uStorm, U.sat(inside + inCloud * 0.4));
+    gl.uniform1f(skyP.u.uStormAmt, stormAmt); gl.uniform1f(skyP.u.uFlash, flash);
+    if (!AP.DBG || AP.DBG.indexOf('k') < 0) gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+
+    // ---- 2. sea ----
+    gl.useProgram(seaP.prog); setAttribs(1);
+    if (AP.DBG && AP.DBG.indexOf('w') >= 0) { gl.clear(gl.DEPTH_BUFFER_BIT); } else {
+    gl.bindBuffer(gl.ARRAY_BUFFER, Q.sea); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.uniformMatrix4fv(seaP.u.uVP, false, cam.vp); gl.uniform3fv(seaP.u.uCam, cam.eye);
+    gl.uniform3fv(seaP.u.uMoonDir, MOON); gl.uniform3fv(seaP.u.uMoonCol, moonCol); gl.uniform3fv(seaP.u.uFogCol, fogCol);
+    gl.uniform1f(seaP.u.uFog, fogD); gl.uniform1f(seaP.u.uTime, t); gl.uniform1f(seaP.u.uStorm, U.sat(inside * 0.8 + inCloud * 0.4));
+    const shFlat = new Float32Array(24); D.SHALLOW.forEach((s, i) => { shFlat[i * 3] = s[0]; shFlat[i * 3 + 1] = s[1]; shFlat[i * 3 + 2] = s[2]; });
+    gl.uniform3fv(seaP.u.uShallow, shFlat);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    // ---- 3. lit opaque world: terrain, static structures, turbine rotors, plane, gates, drop ring ----
+    gl.useProgram(lit.prog); setAttribs(3);
+    const P = {};
+    if (!AP.DBG || AP.DBG.indexOf('t') < 0) {
+    gl.uniformMatrix4fv(lit.u.uVP, false, cam.vp); gl.uniform3fv(lit.u.uCam, cam.eye); gl.uniform3fv(lit.u.uMoonDir, MOON);
+    gl.uniform3fv(lit.u.uAmb, amb); gl.uniform3fv(lit.u.uMoonCol, moonCol); gl.uniform3fv(lit.u.uFogCol, fogCol); gl.uniform1f(lit.u.uFog, fogD);
+    gl.uniform3fv(lit.u.uWarmDir, WARM); gl.uniform3fv(lit.u.uWarmCol, warmCol);
+    gl.uniform3fv(lit.u.uFillDir, FILL); gl.uniform3fv(lit.u.uFillCol, fillCol);
+    if (!AP.DBG || AP.DBG.indexOf('t') < 0) {
+      bindLit(Q.terrain); gl.uniformMatrix4fv(lit.u.uModel, false, I4); gl.uniform4f(lit.u.uTint, 1, 1, 1, 1);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, Q.terrain.idx);
+      for (let o = 0; o < Q.terrain.count; o += 60000) gl.drawElements(gl.TRIANGLES, Math.min(60000, Q.terrain.count - o), gl.UNSIGNED_SHORT, o * 2);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    }
+    drawLit(Q.staticMesh, I4, null);
+    // wind turbine rotors
+    D.TURBINES.forEach((tb, i) => {
+      const m = M.mul(M.transRotY(tb.hub.x, tb.hub.y, tb.hub.z, -0.7), M.rotZ(t * 1.25 + i * 0.9));
+      drawLit(Q.rotor, m, null);
+    });
+    // gates
+    const rings = scene.rings || [];
+    let amberDone = false, tealDone = false;
+    rings.forEach(r => {
+      // rotY(yaw) maps the torus +Z axis (ring normal) to (sin yaw, cos yaw), so aim it along (nx, nz):
+      // the gate then faces the flight path as a true circle instead of a foreshortened ellipse.
+      const yaw = Math.atan2(r.nx, r.nz), base = M.transRotY(r.x, r.y, r.z, yaw);
+      if (r.active) {
+        const pulse = 1 + 0.02 * Math.sin(t * 3.2);
+        drawLit(Q.rings.teal, M.mul(base, M.scale(pulse, pulse, pulse)), [0.34, 1.0, 0.88]);
+        tealDone = true;
+      } else if (!amberDone) {
+        drawLit(Q.rings.amber, M.mul(base, M.scale(0.72, 0.72, 0.72)), [1.0, 0.62, 0.26]);
+        amberDone = true;
+      }
+    });
+    // drop zone marker (flat pulsing rings on the ground)
+    if (scene.dropZone) {
+      const dz = scene.dropZone, sc = dz.r * (1 + 0.035 * Math.sin(t * 3.0)), m = M.mul(M.mul(M.trans(dz.x, dz.gy + 1.6, dz.z), M.rotX(Math.PI / 2)), M.scale(sc, sc, sc * 10));
+      drawLit(Q.rings.drop, m, [1.0, 0.65, 0.22]);
+      const m2 = M.mul(M.mul(M.trans(dz.x, dz.gy + 1.8, dz.z), M.rotX(Math.PI / 2)), M.scale(sc * 0.42, sc * 0.42, sc * 4.2));
+      drawLit(Q.rings.drop, m2, [1.0, 0.85, 0.45]);
+    }
+    // aircraft, with a stronger amber apron-light rim so the airframe reads warmly at dusk
+    if (pl) {
+      gl.uniform3f(lit.u.uWarmCol, Math.min(1.0, warmCol[0] * 1.75 + 0.16), Math.min(0.56, warmCol[1] * 1.75 + 0.07), Math.min(0.24, warmCol[2] * 1.75 + 0.03));
+      R.drawPlane(scene, pl, P, env);
+      gl.uniform3fv(lit.u.uWarmCol, warmCol);
+    }
+    }
+
+    // ---- 4. additive: lighthouse beams, landing cone, trails ----
+    useAdd();
+    gl.uniformMatrix4fv(addP.u.uVP, false, cam.vp); // shared view-projection for every additive mesh
+    if (!AP.DBG || AP.DBG.indexOf('b') < 0) D.LIGHTHOUSES.forEach(l => {
+      const ang = t * 0.52 + l.phase;
+      bindAdd(Q.beam);
+      gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(M.transRotY(l.x, l.lanternY, l.z, ang), I4)); gl.drawArrays(gl.TRIANGLES, 0, Q.beam.count);
+      gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(M.transRotY(l.x, l.lanternY, l.z, ang + Math.PI), I4)); gl.drawArrays(gl.TRIANGLES, 0, Q.beam.count);
+    });
+    if (pl && pl.landingLight && scene.viewMode !== 'orbit' && !scene.noCone) {
+      bindAdd(Q.cone); gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(pl._M, M.trans(0, -0.82, -3.7))); gl.drawArrays(gl.TRIANGLES, 0, Q.cone.count);
+    }
+    if (pl && pl.trails && scene.trails !== false && !(AP.DBG && AP.DBG.indexOf('r') >= 0)) drawTrails(scene, cam, env);
+    endAdd();
+
+    // ---- 5. aurora curtains (additive, depth tested against world) ----
+    gl.useProgram(aurP.prog); setAttribs(2); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+    gl.bindBuffer(gl.ARRAY_BUFFER, Q.aurora.pos); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, Q.aurora.uv); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+    gl.uniformMatrix4fv(aurP.u.uVP, false, cam.vp); gl.uniform1f(aurP.u.uTime, t);
+    gl.uniform1f(aurP.u.uFade, U.clamp(1 - inside * 0.75 - inCloud * 0.4 + flash * 0.3, 0.15, 1.15));
+    if (!AP.DBG || AP.DBG.indexOf('a') < 0) gl.drawArrays(gl.TRIANGLES, 0, Q.aurora.count);
+    gl.depthMask(true); gl.disable(gl.BLEND);
+
+    // ---- 6. sprites: clouds (alpha), then glows/discs/streaks/rain/snow (blended) ----
+    R.collectSprites(scene, cam, env, P);
+    flushBatch('soft', cam, env);
+    flushBatch('disc', cam, env);
+    flushBatch('streak', cam, env);
+    flushBatch('mark', cam, env);
+    flushBatch('glow', cam, env);
+  };
+
+  // ---------------- Trails: camera-facing translucent ribbons behind wingtips and engines ----------------
+  function drawTrails(scene, cam, env) {
+    const f = scene.plane, trails = f.trails; let n = 0; const D_ = Q.trailData;
+    for (let k = 0; k < 4; k++) {
+      const arr = trails[k]; if (!arr || arr.length < 2) continue;
+      const wing = k < 2, cr = wing ? 0.55 : 0.86, cg = wing ? 0.93 : 0.86, cb = wing ? 0.95 : 0.93;
+      let prevL = null, prevR = null, prevA = 0;
+      for (let i = 0; i < arr.length; i++) {
+        const p = arr[i], t = i / (arr.length - 1);
+        const dir = i === 0 ? U.vsub(p, arr[1]) : U.vsub(p, arr[i - 1]);
+        const side = U.vnorm(U.vcross(dir, U.vsub(cam.eye, [p.x, p.y, p.z])));
+        const w = (wing ? 0.22 + 0.55 * t : 0.16 + 0.8 * t) * (wing ? 1 : 1.25);
+        const L = [p.x - side[0] * w, p.y - side[1] * w, p.z - side[2] * w], Rr = [p.x + side[0] * w, p.y + side[1] * w, p.z + side[2] * w];
+        const a = (wing ? 0.20 : 0.11) * Math.pow(1 - t, 1.3) * Math.min(1, t * 9 + 0.25);
+        if (prevL && n < 4 * 2 * 56 * 6 - 6) {
+          const quad = [[prevL, prevA], [prevR, prevA], [Rr, a], [prevL, prevA], [Rr, a], [L, a]];
+          for (let q = 0; q < 6; q++) { const o = n * 7, v = quad[q][0]; D_[o] = v[0]; D_[o + 1] = v[1]; D_[o + 2] = v[2]; D_[o + 3] = cr; D_[o + 4] = cg; D_[o + 5] = cb; D_[o + 6] = quad[q][1]; n++; }
+        }
+        prevL = L; prevR = Rr; prevA = a;
+      }
+    }
+    if (n === 0) return;
+    gl.useProgram(addP.prog); setAttribs(2);
+    gl.uniformMatrix4fv(addP.u.uVP, false, cam.vp);
+    gl.bindBuffer(gl.ARRAY_BUFFER, Q.trailBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D_.subarray(0, n * 7));
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.uniformMatrix4fv(addP.u.uModel, false, I4);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+    gl.drawArrays(gl.TRIANGLES, 0, n);
+    gl.depthMask(true);
+  }
+
+  // ---------------- Plane model: body, deflected control surfaces, spinning props, retracting gear ----------------
+  R.drawPlane = function (scene, pl, P, env) {
+    const Wp = AP.World.plane;
+    const M0 = M.orientation([pl.x, pl.y, pl.z], pl.yaw, pl.pitch, pl.roll);
+    pl._M = M0;
+    const part = (name, model) => { if (Q.plane[name]) drawLit(Q.plane[name], model || M0, null); };
+    part('fuselage'); part('canopy'); part('wings'); part('tail'); part('fin'); part('nacelleL'); part('nacelleR');
+    const hinge = (key, rot) => M.mul(M.mul(M0, M.trans(Wp.hinge[key].x, Wp.hinge[key].y, Wp.hinge[key].z)), rot);
+    const flapA = [0, 0.17, 0.36, 0.55][pl.flaps || 0];
+    part('flapL', hinge('flapL', M.rotX(flapA))); part('flapR', hinge('flapR', M.rotX(flapA)));
+    const ri = pl.rollIn || 0, pi = pl.pitchIn || 0, yi = pl.yawIn || 0;
+    part('aileronR', hinge('aileronR', M.rotX(-ri * 0.34))); part('aileronL', hinge('aileronL', M.rotX(ri * 0.34)));
+    part('elevR', hinge('elevR', M.rotX(-pi * 0.34))); part('elevL', hinge('elevL', M.rotX(-pi * 0.34)));
+    part('rudder', hinge('rudder', M.rotY(yi * 0.42)));
+    // spinning propellers (blades + spinner); blur discs are sprites added below
+    for (let i = 0; i < 2; i++) {
+      const pc = Wp.props[i], m = M.mul(M.mul(M0, M.trans(pc.x, pc.y, pc.z)), M.rotZ(pl.propAngle * (i ? -1 : 1)));
+      part('prop', m);
+    }
+    // landing gear retracts up into nacelles / tail cone
+    const gp = pl.gear === undefined ? 1 : pl.gear;
+    if (gp > 0.03) {
+      part('gearR', M.mul(M0, M.trans(0, (1 - gp) * 1.15, 0))); part('gearL', M.mul(M0, M.trans(0, (1 - gp) * 1.15, 0)));
+      part('tailwheel', M.mul(M0, M.trans(0, (1 - gp) * 0.55, 0)));
+    }
+  };
+
+  // ---------------- Sprite collection ----------------
+  R.collectSprites = function (scene, cam, env, P) {
+    const t = scene.time, pl = scene.plane, W = scene.weather || {}, storm = W.storm || null;
+    const sp = (k, x, y, z, s, r, g, b, a, rot) => R.sprite(k, x, y, z, s, r, g, b, a, rot);
+    const eye = cam.eye, envCam = cam;
+    // ---- fair-weather clouds (far → near for clean alpha layering) ----
+    const cc = cloudClusters.map(c => ({ c, d: (c.x - eye[0]) * (c.x - eye[0]) + (c.z - eye[2]) * (c.z - eye[2]) + (c.y - eye[1]) * (c.y - eye[1]) })).sort((a, b) => b.d - a.d);
+    cc.forEach(o => {
+      const c = o.c, drift = t * 1.6;
+      if (Math.sqrt(o.d) < c.r * 1.85 + 60) return; // never let a near-camera puff fill the lens or clip the near plane
+      for (let k = 0; k < c.puffs.length; k++) {
+        const p = c.puffs[k], lum = (c.low ? 0.72 : 1.0) * p.sh;
+        const r = 0.36 * lum + env.flash * 0.6, g = 0.45 * lum + env.flash * 0.65, b = 0.74 * lum + env.flash * 0.8;
+        sp('soft', c.x + p.dx + drift, c.y + p.dy, c.z + p.dz, p.s, r, g, b, c.low ? 0.27 : 0.31, 0);
+      }
+    });
+    // ---- storm-front cloud mass ----
+    if (storm) {
+      const drift = t * 1.6;
+      stormPuffs.forEach(c => {
+        for (let k = 0; k < c.puffs.length; k++) {
+          const p = c.puffs[k], lum = p.sh, px = storm.x + c.fx * storm.r + p.dx + drift, py = c.y + p.dy, pz = storm.z + c.fz * storm.r + p.dz, ps = p.s * (0.75 + 0.3 * storm.intensity);
+          if (Math.hypot(px - eye[0], py - eye[1], pz - eye[2]) < ps * 0.62) continue;
+          sp('soft', px, py, pz, ps, 0.075 * lum + env.flash * 0.55, 0.09 * lum + env.flash * 0.62, 0.16 * lum + env.flash * 0.8, 0.68, 0);
+        }
+      });
+    }
+    // ---- static world lights: towns, runway edges, thresholds, obstacles ----
+    const L = AP.World.lights;
+    for (let i = 0; i < L.length; i++) {
+      const l = L[i]; let a = l.a, sz = l.size, r = l.r, g = l.g, b = l.b;
+      if (l.blink === 2) { const p = 0.5 + 0.5 * Math.sin(t * 2.6 + l.phase * 3.0); a *= 0.22 + 0.78 * p * p; }
+      else if (l.blink === 3) { const p = (t * 0.95 + l.phase) % 1; const on = p < 0.045 || (p > 0.13 && p < 0.17); a *= on ? 1 : 0.08; }
+      sp('glow', l.x, l.y, l.z, sz, r, g, b, a, 0);
+    }
+    // aerodrome rotating beacons (white / green)
+    AP.World.beacons.forEach(bc => {
+      const p = (t * 0.75 + bc.phase) % 1, white = p < 0.5, k = Math.sin(p * 6.283185) * 0.5 + 0.5;
+      if (white) sp('glow', bc.x, bc.y, bc.z, 9, 0.92, 0.97, 1.0, 0.55 + 0.4 * k, 0);
+      else sp('glow', bc.x, bc.y, bc.z, 9, 0.25, 1.0, 0.55, 0.55 + 0.4 * k, 0);
+    });
+    // ---- active destination: approach lighting system, rabbit chase, PAPI ----
+    const destAp = scene.destApId ? AP.Mission.apById(scene.destApId) : null;
+    if (destAp) {
+      // approach lights: compact lamps with small dark housings so each lamp resolves individually (no white blob)
+      for (let i = 0; i < 13; i++) {
+        const d = 30 + i * 30, x = destAp.thrX - destAp.dirx * d, z = destAp.thrZ - destAp.dirz * d;
+        const p = (t * 1.5 - i * 0.095 + destAp.x * 0.001) % 1, rab = p < 0 ? p + 1 : p;
+        const hot = rab < 0.18 ? 1 : 0;
+        sp('mark', x, destAp.elev + 1.6, z, 5.2, 0.02, 0.04, 0.09, 0.55, 0);
+        sp('glow', x, destAp.elev + 1.6, z, 5.2 + hot * 2.2, 0.92, 0.96, 1.0, 0.82 + hot * 0.18, 0);
+      }
+      for (let k = -2; k <= 2; k++) {
+        const d = 300, x = destAp.thrX - destAp.dirx * d + destAp.rx * k * 13, z = destAp.thrZ - destAp.dirz * d + destAp.rz * k * 13;
+        sp('mark', x, destAp.elev + 1.6, z, 5.6, 0.02, 0.04, 0.09, 0.55, 0);
+        sp('glow', x, destAp.elev + 1.6, z, 5.8, 0.92, 0.96, 1.0, 0.9, 0);
+      }
+      // PAPI: four units left of the runway, white when above their transition angle, red when below
+      if (pl) {
+        const dx = pl.x - destAp.thrX, dz = pl.z - destAp.thrZ;
+        const distThr = -(dx * destAp.dirx + dz * destAp.dirz);
+        if (distThr > 25) {
+          const alt = Math.max(0, pl.y - AP.PLANE_H - destAp.elev);
+          const ang = Math.atan2(alt, Math.max(40, distThr)) * 57.2958;
+          const ths = [3.2 - 0.9, 3.2 - 0.3, 3.2 + 0.3, 3.2 + 0.9];
+          const pcx = destAp.x + destAp.dirx * 30 - destAp.rx * (destAp.wid * 0.5 + 36);
+          const pcz = destAp.z + destAp.dirz * 30 - destAp.rz * (destAp.wid * 0.5 + 36);
+          for (let i = 0; i < 4; i++) {
+            const off = (i - 1.5) * 18;
+            const x = pcx + destAp.rx * off, z = pcz + destAp.rz * off, py = destAp.elev + 2.6, white = ang > ths[i];
+            sp('mark', x, py, z, 9.5, 0.02, 0.035, 0.08, 0.85, 0); // dark housing so white or red lamps pop over snow
+            sp('glow', x, py, z, 11.5, 1.0, white ? 0.97 : 0.10, white ? 0.86 : 0.06, 1.0, 0);
+            sp('glow', x, py, z, 5.0, 1.0, white ? 0.99 : 0.22, white ? 0.9 : 0.1, 1.0, 0);
+          }
+        }
+      }
+    }
+    // ---- plane lights, prop blur, landing lamps ----
+    if (pl && pl._M) {
+      const lp = (v) => [pl._M[0] * v[0] + pl._M[4] * v[1] + pl._M[8] * v[2] + pl._M[12], pl._M[1] * v[0] + pl._M[5] * v[1] + pl._M[9] * v[2] + pl._M[13], pl._M[2] * v[0] + pl._M[6] * v[1] + pl._M[10] * v[2] + pl._M[14]];
+      if (!pl.crashed) {
+        const nav = AP.World.plane.nav, rpm = pl.rpm === undefined ? pl.throttle : pl.rpm;
+        let a, w = lp(nav.tipL); sp('glow', w[0], w[1], w[2], 0.62, 1.0, 0.16, 0.12, 0.95, 0);
+        w = lp(nav.tipR); sp('glow', w[0], w[1], w[2], 0.62, 0.2, 1.0, 0.45, 0.95, 0);
+        // tail white strobe: double flash
+        const ph = (t * 1.05 + 0.2) % 1, on = ph < 0.05 || (ph > 0.13 && ph < 0.17);
+        w = lp(nav.tail); sp('glow', w[0], w[1], w[2], on ? 1.35 : 0.45, 1.0, 0.97, 0.9, on ? 1 : 0.3, 0);
+        const bp = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.4 + 0.5), 2);
+        w = lp(nav.top); sp('glow', w[0], w[1], w[2], 0.55, 1.0, 0.2, 0.12, bp, 0);
+        w = lp(nav.belly); sp('glow', w[0], w[1], w[2], 0.5, 1.0, 0.2, 0.12, bp * 0.8, 0);
+        // prop blur discs (translucent, sized to the prop radius)
+        const blurA = (0.20 + 0.42 * U.sat(rpm * 1.15)) * (scene.viewMode === 'cockpit' ? 0.55 : 1);
+        AP.World.plane.props.forEach(pc => {
+          w = lp([pc.x, pc.y, pc.z - 0.12]);
+          sp('disc', w[0], w[1], w[2], 1.56, 0.86, 0.9, 1.0, blurA, 0);
+        });
+        if (pl.landingLight && scene.viewMode !== 'orbit') {
+          AP.World.plane.lamps.forEach(lm => {
+            w = lp([lm.x, lm.y, lm.z - 0.1]);
+            sp('glow', w[0], w[1], w[2], 0.95, 1.0, 0.93, 0.78, 0.95, 0);
+            sp('glow', w[0], w[1], w[2], 2.6, 1.0, 0.9, 0.72, 0.22, 0);
+          });
+        }
+      }
+    }
+    // ---- active aurora gate: faint inner aperture tint + soft rim halo sprouting around the thick torus ----
+    (scene.rings || []).forEach(r => {
+      if (r.active) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 3.4), yaw = Math.atan2(r.nx, r.nz);
+        const ax = Math.cos(yaw), az = -Math.sin(yaw); // world direction of the torus local X axis (ring plane)
+        // faint inner disc tint: reads as an energy field you can fly through
+        sp('glow', r.x, r.y, r.z, r.r * 0.88, 0.22, 0.95, 0.82, 0.055 + 0.03 * pulse, 0);
+        sp('glow', r.x, r.y, r.z, r.r * 0.40, 0.34, 1.0, 0.88, 0.05 + 0.025 * pulse, 0);
+        // soft outer glow beads along the rim (overlapping halos merge into a continuous aura)
+        for (let i = 0; i < 24; i++) {
+          const a = i / 24 * 6.283 + t * 0.18, cx = Math.cos(a) * r.r, cy = Math.sin(a) * r.r;
+          sp('glow', r.x + ax * cx, r.y + cy, r.z + az * cx, 9.0 + 1.8 * pulse, 0.28, 1.0, 0.84, 0.20 + 0.10 * pulse, 0);
+        }
+        // brighter beads orbiting the tube so the core line sparkles and feels alive
+        for (let i = 0; i < 12; i++) {
+          const a = i / 12 * 6.283 - t * 0.4, cx = Math.cos(a) * r.r, cy = Math.sin(a) * r.r;
+          sp('glow', r.x + ax * cx, r.y + cy, r.z + az * cx, 3.0 + 0.8 * pulse, 0.66, 1.0, 0.92, 0.5 + 0.28 * pulse, 0);
+        }
+      }
+    });
+    const dz = scene.dropZone;
+    if (dz) {
+      sp('glow', dz.x, dz.gy + 2.2, dz.z, dz.r * 0.9, 1.0, 0.62, 0.24, 0.22, 0);
+      for (let k = 0; k < 7; k++) sp('glow', dz.x, dz.gy + 8 + k * 11, dz.z, 5 + k * 1.2, 1.0, 0.68, 0.3, 0.32 - k * 0.035, 0);
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * 6.283 + t * 0.5, w = [dz.x + Math.cos(a) * dz.r, dz.gy + 4, dz.z + Math.sin(a) * dz.r];
+        sp('glow', w[0], w[1], w[2], 4.2, 1.0, 0.72, 0.34, 0.85, 0);
+      }
+    }
+    if (scene.dropPod) {
+      const p = scene.dropPod;
+      sp('glow', p.x, p.y, p.z, 2.6, 1.0, 0.72, 0.32, 0.95, 0);
+      sp('glow', p.x, p.y + 2.2, p.z, 1.7, 1.0, 0.92, 0.8, 0.55, 0);
+    }
+    // ---- precipitation around the camera: snow flakes or rain streaks ----
+    const precip = W.precip || 'none', amt = W.amount === undefined ? 0 : W.amount, ctr = pl || { x: eye[0], y: eye[1], z: eye[2] };
+    if (precip === 'snow' && amt > 0.01) {
+      const n = Math.floor(snowSeeds.length * U.sat(amt * 1.6)), B = 100, H = 64, cx = ctr.x, cy = ctr.y, cz = ctr.z;
+      for (let i = 0; i < n; i++) {
+        const s = snowSeeds[i];
+        const x = cx - B / 2 + ((s.x + t * 2.2 + Math.sin(t * 0.8 + s.ph) * 1.5) % B + B) % B;
+        const y = cy - H * 0.35 + ((s.y - t * 2.4 + 40) % H + H) % H;
+        const z = cz - B / 2 + ((s.z + t * 0.9) % B + B) % B;
+        sp('glow', x, y, z, s.s, 0.86, 0.92, 1.0, 0.78, 0);
+      }
+    }
+    if (precip === 'rain' && amt > 0.01) {
+      const n = Math.floor(rainSeeds.length * U.sat(amt * 1.3)), B = 80, H = 60, cx = ctr.x, cy = ctr.y, cz = ctr.z;
+      for (let i = 0; i < n; i++) {
+        const s = rainSeeds[i];
+        const x = cx - B / 2 + ((s.x + t * 5.0) % B + B) % B;
+        const y = cy - H * 0.3 + ((s.y - t * 27 + 300) % H + H) % H;
+        const z = cz - B / 2 + ((s.z + t * 2.0) % B + B) % B;
+        sp('streak', x, y, z, s.s, 0.62, 0.76, 0.96, 0.30 * U.sat(amt + 0.35), 0.16);
+      }
+    }
+  };
+
+  AP.Renderer = R;
+})(window.AP);
