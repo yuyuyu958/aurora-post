@@ -262,8 +262,9 @@
       HUD.cockpitPanel(ctx, g, chips);
     }
 
-    // ---------- minimap ----------
+    // ---------- minimap + co-pilot radio log ----------
     HUD.minimap(ctx, g, obj);
+    if (!cockpit) HUD.radioPanel(ctx, g);
 
     // ---------- landing guidance panel ----------
     if (landingMode) HUD.landingPanel(ctx, g, obj);
@@ -383,6 +384,25 @@
     ctx.beginPath(); ctx.moveTo(mx0 + 8, my0 + 17); ctx.lineTo(mx0 + 5, my0 + 23); ctx.lineTo(mx0 + 11, my0 + 23); ctx.closePath(); ctx.fillStyle = C.amber; ctx.fill();
     ctx.restore();
     UI.rrect(ctx, mx0, my0, mw, mh, 6); ctx.strokeStyle = 'rgba(255,179,71,0.35)'; ctx.lineWidth = 1.1; ctx.stroke();
+  };
+
+  // Co-pilot radio log: the newest three short lines from G.radio (fed by real mission events: ground, gates,
+  // tower clearance, bingo, divert, icing, drop results), oldest faded at the top and newest brightest below.
+  HUD.radioPanel = function (ctx, g) {
+    const log = g.radio || [], x = 264, y = 590, w = 292, h = 68;
+    UI.panel(ctx, x, y, w, h, { r: 9, lw: 1.1 });
+    const blink = 0.55 + 0.45 * Math.sin(g.time * 5.5);
+    ctx.beginPath(); ctx.arc(x + 13, y + 14, 3.2, 0, 6.2832); ctx.fillStyle = 'rgba(255,179,71,' + (0.35 + 0.6 * blink).toFixed(2) + ')'; ctx.fill();
+    UI.text(ctx, L('hud.radio'), x + 21, y + 18, AP.font(700, 10.5), C.teal, 'left');
+    UI.text(ctx, '121.50 MHz', x + w - 10, y + 18, AP.font(600, 9.5, 'm'), C.dim, 'right');
+    const lines = log.slice(-3);
+    for (let i = 0; i < 3; i++) {
+      const msg = lines[i + lines.length - 3], yy = y + 34 + i * 14.5;
+      if (!msg) { if (i === 2) UI.text(ctx, L('radio.standby'), x + 12, yy, AP.font(600, 11, 'b'), 'rgba(157,176,212,0.55)', 'left'); continue; }
+      const newest = i === lines.length - 1, txt = UI.ellipsis(ctx, L(msg.key, msg.args), w - 30, AP.font(newest ? 700 : 600, 11.3, 'b'));
+      UI.text(ctx, '›', x + 10, yy, AP.font(700, 12), newest ? C.amber : 'rgba(255,179,71,0.55)', 'left');
+      UI.text(ctx, txt, x + 21, yy, AP.font(newest ? 700 : 600, 11.3, 'b'), newest ? C.cream : (i === lines.length - 2 ? 'rgba(247,239,226,0.72)' : 'rgba(247,239,226,0.46)'), 'left');
+    }
   };
 
   // Chevrons projected onto the active gate rim, notched inward like a fly-through aperture. They stay crisp

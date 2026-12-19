@@ -332,15 +332,25 @@
       for (let u = -L / 2 + 32; u < L / 2 - 30; u += 32) fq(u, u + 18, -0.62, 0.62, 0.2, [1.0, 1.0, 1.0, 0.86]);
       fq(-L / 2 + 5, L / 2 - 5, -W / 2 + 0.8, -W / 2 + 1.35, 0.2, [0.96, 0.97, 1.0, 0.74]);
       fq(-L / 2 + 5, L / 2 - 5, W / 2 - 1.35, W / 2 - 0.8, 0.2, [0.96, 0.97, 1.0, 0.74]);
-      // threshold piano keys (8 bright bars per end) & aiming blocks
+      // threshold piano keys (8 bars per end, scaled to runway width), aiming blocks & touchdown-zone bars
       for (let end = -1; end <= 1; end += 2) for (let k = 0; k < 8; k++) {
-        const v = (k < 4 ? -1 : 1) * (1.9 + (k % 4) * 2.0);
-        const u0 = end * (L / 2 - 2.0), u1 = end * (L / 2 - 20);
-        fq(Math.min(u0, u1), Math.max(u0, u1), v - 0.74, v + 0.74, 0.2, [1.0, 1.0, 1.0, 0.92]);
+        const v = (k < 4 ? -1 : 1) * (W * 0.07 + (k % 4) * W * 0.085);
+        const u0 = end * (L / 2 - 2.0), u1 = end * (L / 2 - 21);
+        fq(Math.min(u0, u1), Math.max(u0, u1), v - 0.76, v + 0.76, 0.2, [1.0, 1.0, 1.0, 0.94]);
       }
-      for (let end = -1; end <= 1; end += 2) for (let s = -1; s <= 1; s += 2) {
-        const u0 = end * (L / 2 - 92), u1 = end * (L / 2 - 122);
-        fq(Math.min(u0, u1), Math.max(u0, u1), s * 5.1 - 1.7, s * 5.1 + 1.7, 0.2, [1.0, 1.0, 1.0, 0.88]);
+      for (let end = -1; end <= 1; end += 2) {
+        for (let s = -1; s <= 1; s += 2) {
+          const u0 = end * (L / 2 - 88), u1 = end * (L / 2 - 120);
+          fq(Math.min(u0, u1), Math.max(u0, u1), s * W * 0.16 - 1.9, s * W * 0.16 + 1.9, 0.2, [1.0, 1.0, 1.0, 0.9]);
+        }
+        // touchdown-zone bar pairs at 60 m, 160 m and 260 m past each threshold (when the strip is long enough)
+        for (let k = 0; k < 3; k++) {
+          const dt = 60 + k * 100; if (dt > L / 2 - 34) break;
+          for (let s = -1; s <= 1; s += 2) for (let b = 0; b < 2; b++) {
+            const v = s * (W * 0.115 + b * W * 0.075), u = end * (L / 2 - dt);
+            fq(u - 4.5, u + 4.5, v - 0.72, v + 0.72, 0.2, [1.0, 1.0, 1.0, 0.84]);
+          }
+        }
       }
       // runway edge lights in two clear amber-white rows (30 m spacing), threshold lights (green approach / red far end)
       for (let u = -L / 2; u <= L / 2 + 1; u += 30) for (let s = -1; s <= 1; s += 2) {
@@ -359,16 +369,41 @@
       const bground = AP.Terrain.groundAt(bq[0], bq[1]);
       wb.tube(bq[0], bground + 8, bq[1], 0.35, 0.22, 16, 'y', [0.3, 0.33, 0.4], 6, 0.04);
       beacons.push({ x: bq[0], y: bground + 16.4, z: bq[1], phase: ap.x * 0.001 + ap.z * 0.002 });
-      // hangar + apron office with warm lit windows on the left of the strip
-      const hq = local(ap, L * 0.27, -(W / 2 + 60)), rot = -U.rad(ap.hdg);
+      // hangar + apron office on the right near the approach threshold, warm lit windows facing runway and approach
+      const hu = -L / 2 + 95;
+      const hq = local(ap, hu, W / 2 + 60), rot = -U.rad(ap.hdg);
       const hy = AP.Terrain.groundAt(hq[0], hq[1]);
       wb.box(hq[0], hy + 4.2, hq[1], 28, 8.4, 17, [0.075, 0.085, 0.14], rot, [0.09, 0.11, 0.19]);
-      const lw = r2(14.08, 0, rot); // lit hangar door facing the runway side
+      const lw = r2(-14.08, 0, rot); // lit hangar door facing the runway side
       wb.box(hq[0] + lw[0], hy + 3.5, hq[1] + lw[1], 0.12, 5.2, 11, [1.0, 0.68, 0.32, 1.0], rot);
-      const oq = local(ap, L * 0.27 + 27, -(W / 2 + 58)), oy = AP.Terrain.groundAt(oq[0], oq[1]);
+      const oq = local(ap, hu + 27, W / 2 + 58), oy = AP.Terrain.groundAt(oq[0], oq[1]);
       wb.box(oq[0], oy + 2.6, oq[1], 9, 5.2, 8, [0.07, 0.08, 0.13], rot, [0.1, 0.11, 0.18]);
-      const ow = r2(4.56, 0, rot);
+      const ow = r2(-4.56, 0, rot);
       wb.box(oq[0] + ow[0], oy + 2.8, oq[1] + ow[1], 0.1, 1.3, 5.6, [1.0, 0.78, 0.42, 1.0], rot);
+      // strip of warm office windows along the hangar front
+      for (let k = 0; k < 6; k++) {
+        const wp = r2(-14.1, -6.5 + k * 2.6, rot);
+        wb.box(hq[0] + wp[0], hy + 5.9, hq[1] + wp[1], 0.12, 1.15, 1.5, [1.0, 0.74, 0.4, 1.0], rot);
+      }
+      // approach-facing hangar doors glow warm so the building reads clearly on a landing approach
+      const hd = r2(0, -8.58, rot);
+      wb.box(hq[0] + hd[0], hy + 3.5, hq[1] + hd[1], 15, 4.8, 0.12, [1.0, 0.7, 0.34, 1.0], rot);
+      wb.box(hq[0] + hd[0], hy + 6.55, hq[1] + hd[1], 20, 0.55, 0.22, [0.2, 0.24, 0.36], rot);
+      addLight(hq[0] + hd[0] * 1.7, hy + 5.0, hq[1] + hd[1] * 1.7, 20, [1.0, 0.72, 0.38], 0.5, 0, 0);
+      // apron floodlight masts washing the hangar front in warm light
+      [[-17, -24], [18, -26]].forEach(fl => {
+        const fp = local(ap, hu + fl[0], W / 2 + 60 + fl[1]), fy = AP.Terrain.groundAt(fp[0], fp[1]);
+        wb.tube(fp[0], fy + 4.5, fp[1], 0.16, 0.11, 9, 'y', [0.5, 0.54, 0.6], 6, 0.08);
+        addLight(fp[0], fy + 9.3, fp[1], 13, [1.0, 0.84, 0.6], 0.95, 0, 0);
+        lights.push({ x: fp[0], y: fy + 4.5, z: fp[1], size: 34, r: 1.0, g: 0.6, b: 0.3, a: 0.1, blink: 0, phase: 0 });
+      });
+      // lit orange windsock on the right of the approach threshold (breeze blowing toward the south-east)
+      const wq = local(ap, -L / 2 + 34, W / 2 + 15), wy = AP.Terrain.groundAt(wq[0], wq[1]), rotS = -0.175;
+      wb.tube(wq[0], wy + 3.6, wq[1], 0.16, 0.1, 7.2, 'y', [0.62, 0.66, 0.72], 6, 0.1);
+      [[1.25, 6.75, 2.3, 1.0, 0.95, [1.0, 0.42, 0.1, 0.55]], [3.15, 6.5, 2.1, 0.82, 0.78, [0.95, 0.95, 0.92, 0.5]], [4.85, 6.2, 1.9, 0.64, 0.62, [1.0, 0.42, 0.1, 0.55]]].forEach(sg => {
+        const sp2 = r2(sg[0], 0, rotS);
+        wb.box(wq[0] + sp2[0], wy + sg[1], wq[1] + sp2[1], sg[2], sg[3], sg[4], sg[5], rotS);
+      });
     });
 
     // ---- Towns: lit houses (boxes with glowing windows) + street & window light sprites ----
@@ -397,11 +432,59 @@
         if (gh < 1.6) { lx = t.x + (lx - t.x) * 0.4; lz = t.z + (lz - t.z) * 0.4; }
         const ly = AP.Terrain.groundAt(lx, lz) + 4 + rnd() * 11;
         const col = WARM[Math.floor(rnd() * (rnd() < 0.7 ? 2 : 4))];
-        addLight(lx, ly, lz, 7.0 + rnd() * 6.5, col, 0.82 + rnd() * 0.18, 0, 0);
+        addLight(lx, ly, lz, 6.0 + rnd() * 5.0, col, 0.82 + rnd() * 0.18, 0, 0);
       }
       const c = [t.x, AP.Terrain.groundAt(t.x, t.z) + 18, t.z];
-      lights.push({ x: c[0], y: c[1], z: c[2], size: t.r * 4.2, r: 1.0, g: 0.5, b: 0.2, a: 0.1 * (t.glow || 0.5), blink: 0, phase: 0 });
+      lights.push({ x: c[0], y: c[1], z: c[2], size: t.r * 3.0, r: 1.0, g: 0.5, b: 0.2, a: 0.085 * (t.glow || 0.5), blink: 0, phase: 0 });
     });
+
+    // ---- Harbours: moored boat lamps on open water that still lies within ~150 m of shore ----
+    D.HARBORS.forEach((hb, hi) => {
+      const rnd = U.rng(5100 + hi * 131); let placed = 0;
+      for (let i = 0; i < hb.n * 4 && placed < hb.n; i++) {
+        const a = rnd() * 6.283, rr = Math.sqrt(rnd()) * hb.r, x = hb.x + Math.cos(a) * rr, z = hb.z + Math.sin(a) * rr;
+        if (AP.Terrain.groundAt(x, z) > 0.3) continue;
+        let nearLand = false;
+        for (let k = 0; k < 8 && !nearLand; k++) { const b = k * 0.785; if (AP.Terrain.groundAt(x + Math.cos(b) * 150, z + Math.sin(b) * 150) > 0.8) nearLand = true; }
+        if (!nearLand) continue;
+        const cool = rnd() < 0.34, col = cool ? [0.72, 0.9, 1.0] : (rnd() < 0.45 ? [1.0, 0.82, 0.48] : [1.0, 0.62, 0.26]);
+        addLight(x, 2.6, z, 4.6 + rnd() * 3.2, col, 0.86 + rnd() * 0.14, 0, 0);
+        placed++;
+      }
+    });
+
+    // ---- Pine clusters: dark conifer cones break up the snowfields on the lower slopes ----
+    {
+      const tr = U.rng(20261220), treeCol = [0.022, 0.056, 0.06], treeCol2 = [0.035, 0.075, 0.075];
+      const nearStrip = (x, z) => {
+        for (let i = 0; i < D.AIRPORTS.length; i++) {
+          const a = D.AIRPORTS[i], dx = x - a.x, dz = z - a.z, u = dx * a.dirx + dz * a.dirz, v = dx * a.rx + dz * a.rz;
+          if (Math.abs(u) < a.len * 0.5 + 190 && Math.abs(v) < 95) return true;
+        }
+        return false;
+      };
+      const plant = (cx, cz, spread, count) => {
+        for (let k = 0; k < count; k++) {
+          const x = cx + (tr() - 0.5) * spread * 2, z = cz + (tr() - 0.5) * spread * 2, h = AP.Terrain.heightAt(x, z);
+          if (h < 7 || h > 105 || nearStrip(x, z)) continue;
+          const a2 = tr() * 6.283, off = 26 + tr() * 60;
+          if (Math.abs(AP.Terrain.heightAt(x + Math.cos(a2) * off, z + Math.sin(a2) * off) - h) > 30) continue; // skip cliff edges
+          const th = 6.5 + tr() * 6.5;
+          wb.tube(x, h + th * 0.5 + 0.4, z, th * 0.27, 0.12, th, 'y', tr() < 0.4 ? treeCol2 : treeCol, 5, 0.05);
+        }
+      };
+      // hand-placed clusters on the islands in the flight and landing views, then a seeded coastal scatter
+      [[2000, -2230, 70, 9], [2170, -2110, 75, 9], [2290, -2020, 60, 7], [2860, -2250, 80, 10], [2990, -2260, 70, 8], [2820, -1860, 58, 6],
+       [2075, 435, 60, 8], [2235, 395, 55, 8], [2010, 290, 50, 6], [2350, 230, 55, 7], [1760, 830, 55, 6], [1875, 985, 55, 7], [1730, 950, 50, 6],
+       [770, 3655, 85, 9], [1090, 3620, 80, 8], [540, 3730, 70, 7], [1330, 3860, 70, 7]].forEach(c => plant(c[0], c[1], c[2], c[3]));
+      for (let c = 0; c < 70; c++) {
+        const x = (tr() * 2 - 1) * 6200, z = (tr() * 2 - 1) * 6200, h = AP.Terrain.heightAt(x, z);
+        if (h < 8 || h > 100 || nearStrip(x, z)) continue;
+        let townNear = false;
+        for (let i = 0; i < D.TOWNS.length && !townNear; i++) if (Math.hypot(x - D.TOWNS[i].x, z - D.TOWNS[i].z) < D.TOWNS[i].r * 0.7) townNear = true;
+        if (!townNear) plant(x, z, 55, 4 + Math.floor(tr() * 3));
+      }
+    }
 
     // ---- Lighthouses: banded towers, lantern rooms, gallery, roof ----
     D.LIGHTHOUSES.forEach(l => {

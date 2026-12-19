@@ -380,7 +380,7 @@
     const r = g.report; if (!r) return;
     const c = r.c, t = g.time, p = g.profile;
     // veil: deep indigo with a hint of live aurora behind
-    const vg = ctx.createLinearGradient(0, 0, 0, 720); vg.addColorStop(0, 'rgba(5,8,25,0.80)'); vg.addColorStop(0.5, 'rgba(5,8,25,0.86)'); vg.addColorStop(1, 'rgba(4,6,20,0.93)');
+    const vg = ctx.createLinearGradient(0, 0, 0, 720); vg.addColorStop(0, 'rgba(5,8,25,0.44)'); vg.addColorStop(0.5, 'rgba(5,8,25,0.63)'); vg.addColorStop(1, 'rgba(4,6,20,0.80)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, 1280, 720);
     // ---- header ----
     UI.emblem(ctx, 42, 36, 18);

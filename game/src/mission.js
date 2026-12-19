@@ -99,6 +99,13 @@
     });
   };
 
+  // Co-pilot radio log: short messages keyed into AP.I18N, newest last (the HUD shows the last three).
+  MS.radio = function (G, key, args) {
+    if (!G.radio) G.radio = [];
+    G.radio.push({ key, args: args || {}, t: G.mission ? G.mission.time : 0 });
+    if (G.radio.length > 6) G.radio.shift();
+  };
+
   // ---------------- Sortie start ----------------
   MS.startSortie = function (G, idx, opts) {
     opts = opts || {};
@@ -119,7 +126,9 @@
       totalGates: route.gatesTotal, dropNeeded: route.dropsTotal, iceHint: false
     };
     G.mission = M; G.flight.landingLight = true;
+    G.radio = [];
     MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
+    MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') });
     MS.sample(M, G.flight, true);
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase';
     G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.rolloutDone = false; G.dropRequested = false;
@@ -134,10 +143,12 @@
     M.samples.push({ t: M.time, x: f.x, z: f.z, altFt: f.y * 3.28084, spdKt: f.speed * 1.94384 });
     if (M.samples.length > 1500) M.samples.splice(0, 100);
   };
-  MS.towerMsg = function (M, ap) {
+  MS.towerMsg = function (G, ap) {
+    const M = G.mission;
     if (M.towerAnnounced) return;
     M.towerAnnounced = true;
     MS.event(M, 'info', 'ev.tower', { rwy: ap.rwyNum, ap: AP.D(ap.name) });
+    MS.radio(G, 'radio.tower', { ap: AP.D(ap.name), rwy: ap.rwyNum });
   };
 
   // Player-initiated divert (V): retarget the nearest lit strip and skip remaining gates.
@@ -150,7 +161,8 @@
     while (M.idx < M.items.length - 1) M.idx++;
     M.landing = true;
     MS.event(M, 'warn', 'ev.divert', { ap: AP.D(near.name) });
-    MS.towerMsg(M, near);
+    MS.radio(G, 'radio.divert', { ap: AP.D(near.name), rwy: near.rwyNum });
+    MS.towerMsg(G, near);
     return true;
   };
 
@@ -214,11 +226,11 @@
     if (e.lift) { MS.event(M, 'good', 'ev.liftoff', { ap: AP.D(MS.apById(c.from).name) }); G.toast('ok'); e.lift = false; }
     if (e.overheat) { MS.event(M, 'warn', 'ev.overheat'); G.toast('warn'); e.overheat = false; }
     if (e.flameout) { MS.event(M, 'bad', 'ev.fuelOut'); G.toast('warn'); e.flameout = false; }
-    if (e.bingo) { const near = MS.nearestAirport(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); G.toast('warn'); e.bingo = false; }
+    if (e.bingo) { const near = MS.nearestAirport(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); MS.radio(G, 'radio.bingo', { ap: AP.D(near.name) }); G.toast('warn'); e.bingo = false; }
     if (e.shed) {
       M.flags.iceShed = true; MS.event(M, 'good', 'ev.iceShed', { p: Math.round(f.ice * 100) }); G.toast('ok'); e.shed = false;
     }
-    if (f.ice > 0.45 && !M.flags.icePeak) { M.flags.icePeak = true; MS.event(M, 'warn', 'ev.icePeak', { p: Math.round(f.peakIce * 100) }); G.toast('warn'); }
+    if (f.ice > 0.45 && !M.flags.icePeak) { M.flags.icePeak = true; MS.event(M, 'warn', 'ev.icePeak', { p: Math.round(f.peakIce * 100) }); MS.radio(G, 'radio.ice', {}); G.toast('warn'); }
     if (f.bingo && !M.diverted) M.nearest = MS.nearestAirport(f);
 
     // --- crash / landing / rollout transitions ---
@@ -253,15 +265,20 @@
       const dist = Math.hypot(it.x - f.x, it.y - f.y, it.z - f.z);
       if (dist < it.r + 6) {
         M.ringsHit++; M.nearRing = false;
-        MS.event(M, 'good', 'ev.gate', { n: M.ringsHit, t: M.totalGates, d: Math.max(1, Math.round(dist * 0.35)) });
+        const gateOff = Math.max(1, Math.round(dist * 0.35));
+        MS.event(M, 'good', 'ev.gate', { n: M.ringsHit, t: M.totalGates, d: gateOff });
+        MS.radio(G, 'radio.gate', { n: M.ringsHit, t: M.totalGates, d: gateOff });
         G.toast('ring');
         M.idx++;
-        if (M.items[M.idx].type === 'land') { MS.towerMsg(M, M.destAp); if (M.ringsHit > 0) MS.event(M, 'good', 'ev.gateAll', { n: M.ringsHit }); }
+        if (M.items[M.idx].type === 'land') {
+          if (M.ringsHit > 0) { MS.event(M, 'good', 'ev.gateAll', { n: M.ringsHit }); MS.radio(G, 'radio.course', { ap: AP.D(M.destAp.name) }); }
+          MS.towerMsg(G, M.destAp);
+        }
       } else if (dist < 95 && !M.nearRing) {
         M.nearRing = true; M.nearRingN = M.ringsHit + 1;
       } else if (M.nearRing && dist > 175) {
         M.nearRing = false; M.missCount++;
-        MS.event(M, 'warn', 'ev.gateMissed', { n: M.nearRingN || M.ringsHit + 1 }); G.toast('warn');
+        MS.event(M, 'warn', 'ev.gateMissed', { n: M.nearRingN || M.ringsHit + 1 }); MS.radio(G, 'radio.gateMiss', { n: M.nearRingN || M.ringsHit + 1 }); G.toast('warn');
       }
     } else if (objKind === 'drop') {
       if (G.dropRequested) {
@@ -275,16 +292,17 @@
             const gy = T.groundAt(f.x, f.z);
             M.dropPod = { x: f.x, y: f.y - 2.2, z: f.z, vy: 1.5, t: 0, gy, tx: it.x, tz: it.z, sx: f.x, sz: f.z, landY: T.groundAt(it.x, it.z) };
             MS.event(M, 'good', bull ? 'ev.dropBull' : 'ev.dropOk', { d: Math.round(dh) });
+            MS.radio(G, bull ? 'radio.bull' : 'radio.dropOk', { d: Math.round(dh) });
             G.toast(bull ? 'ring' : 'ok');
             M.idx++;
-            if (M.items[M.idx].type === 'land') { MS.towerMsg(M, M.destAp); }
+            if (M.items[M.idx].type === 'land') { MS.towerMsg(G, M.destAp); }
           } else {
-            MS.event(M, 'warn', 'ev.dropMiss'); G.toast('warn');
+            MS.event(M, 'warn', 'ev.dropMiss'); MS.radio(G, 'radio.dropMiss', {}); G.toast('warn');
           }
         }
       }
     } else if (objKind === 'land') {
-      MS.towerMsg(M, M.destAp);
+      MS.towerMsg(G, M.destAp);
     }
 
     // --- cargo pod animation (visual) ---
@@ -421,6 +439,7 @@
     baseWind(f, c.wind);
     M.time = st.time; M.idx = 1; M.phase = 'route'; M.landing = false; M.ringsHit = 1; M.samples = []; M.intro = 0; M.dropPod = null; M.towerAnnounced = false;
     M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
+    G.radio = [{ key: 'radio.ground', args: { rwy: '02', wd: 250, wk: '06' }, t: 0 }, { key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.aurora', args: {}, t: 112 }];
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
     const r1 = M.items[1];
     r1.x = f.x + fwd[0] * 268 + right[0] * 17; r1.z = f.z + fwd[1] * 268 + right[1] * 17; r1.y = f.y + 8.5; r1.nx = fwd[0]; r1.nz = fwd[1];
@@ -437,12 +456,13 @@
     M.landing = true;
     MS.event(M, 'good', 'ev.gateAll', { n: M.totalGates });
     MS.event(M, 'info', 'ev.tower', { rwy: dst.rwyNum, ap: AP.D(dst.name) });
+    G.radio = [{ key: 'radio.gate', args: { n: M.totalGates, t: M.totalGates, d: 3 }, t: 104 }, { key: 'radio.aurora', args: {}, t: 128 }, { key: 'radio.tower', args: { ap: AP.D(dst.name), rwy: dst.rwyNum }, t: 210 }];
     const d = st.dist;
     f.x = dst.thrX - dst.dirx * d + dst.rx * st.lat; f.z = dst.thrZ - dst.dirz * d + dst.rz * st.lat;
-    f.y = dst.elev + AP.PLANE_H + 1.0 + d * Math.tan(U.rad(3.2)); // ~3.2 deg glide: PAPI reads 2 white / 2 red
+    f.y = dst.elev + AP.PLANE_H + 0.4 + d * Math.tan(U.rad(3.1)); // shallow 3.1 deg glide: PAPI reads 2 white / 2 red even close in
     f.yaw = U.rad(dst.hdg); f.pitch = 0.012; f.roll = 0.03; f.speed = st.speed; f.throttle = 0.34; f.fuel = 62; f.fuelLoad = 100; f.fuelUsed = 34;
     f.engineTemp = 78; f.flaps = 3; f.gearDown = true; f.gear = 1; f.onGround = false; f.landed = false; f.airTime = 25;
-    f.landingLight = true; f.vy = -2.1; f.agl = f.y - AP.PLANE_H - dst.elev; f.crashed = false; f.stall = false; f.damage = 0; f.ice = 0.06;
+    f.landingLight = true; f.vy = -2.0; f.agl = f.y - AP.PLANE_H - dst.elev; f.crashed = false; f.stall = false; f.damage = 0; f.ice = 0.06;
     baseWind(f, c.wind);
     // pre-bend trails so they don't intersect stands
     syntheticTrails(f, 20);

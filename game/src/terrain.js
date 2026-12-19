@@ -108,7 +108,12 @@
     r = U.lerp(r, 0.25 + 0.05 * n2, rock); g = U.lerp(g, 0.255 + 0.05 * n2, rock); b = U.lerp(b, 0.33 + 0.05 * n2, rock);
     // snow-dusted ridges: lower snowline so island crowns show a clear pale cap above the pine slopes
     const snow = U.smooth(22 + n * 26, 52 + n * 30, h + (n2 - 0.5) * 18);
-    r = U.lerp(r, 0.64, snow); g = U.lerp(g, 0.74, snow); b = U.lerp(b, 0.90, snow);
+    r = U.lerp(r, 0.60, snow); g = U.lerp(g, 0.70, snow); b = U.lerp(b, 0.88, snow);
+    // wind-scoured rock patches and ripple shading keep snowfields from reading as flat white at close range
+    const patch = U.smooth(0.52, 0.72, U.fbm(x * 0.013 + 7.3, z * 0.013 - 2.9, 2)) * U.smooth(0.25, 0.7, snow) * 0.5;
+    r = U.lerp(r, 0.24 + 0.05 * n2, patch); g = U.lerp(g, 0.27 + 0.05 * n2, patch); b = U.lerp(b, 0.37 + 0.05 * n2, patch);
+    const rip = (n - 0.5) * 0.1 + (n2 - 0.5) * 0.05;
+    r = U.clamp(r + rip * 0.6, 0, 1); g = U.clamp(g + rip * 0.6, 0, 1); b = U.clamp(b + rip * 0.7, 0, 1);
     // warm glow spilling onto the ground around towns
     for (let i = 0; i < D.TOWNS.length; i++) {
       const t = D.TOWNS[i], d = Math.hypot(x - t.x, z - t.z);

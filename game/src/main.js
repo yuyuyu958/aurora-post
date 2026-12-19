@@ -247,18 +247,21 @@
     const k = rig.init ? U.expK(4.2, dt) : 1;
     rig.yaw = U.lerpAngle(rig.yaw, f.yaw, k);
     const ly = rig.yaw + G.lookYaw, lp = G.lookPitch;
-    const dist = 21.5 + U.clamp(f.speed - 45, 0, 35) * 0.06;
-    const ex = f.x - Math.sin(ly) * dist * Math.cos(lp * 0.7), ez = f.z + Math.cos(ly) * dist * Math.cos(lp * 0.7), ey = f.y + 5.2 + lp * 13 + dist * Math.sin(lp * 0.7);
+    // closer chase framing (plane reads larger on screen); staged scenes get a tighter, lower hero camera
+    const landShot = G.shotStaged && G.stageKind === 'landing';
+    const dist = (landShot ? 15.0 : (G.shotStaged ? 16.4 : 18.6)) + U.clamp(f.speed - 45, 0, 35) * (landShot ? 0.03 : 0.055);
+    const camH = landShot ? 3.0 : (G.shotStaged ? 4.1 : 4.7);
+    const ex = f.x - Math.sin(ly) * dist * Math.cos(lp * 0.7), ez = f.z + Math.cos(ly) * dist * Math.cos(lp * 0.7), ey = f.y + camH + lp * 13 + dist * Math.sin(lp * 0.7);
     const kp = rig.init ? U.expK(7.5, dt) : 1;
     rig.x = U.lerp(rig.x, ex, kp); rig.y = U.lerp(rig.y, ey, kp); rig.z = U.lerp(rig.z, ez, kp);
-    rig.fov = U.lerp(rig.fov, 60 + U.clamp((f.speed - 55) * 0.25, -5, 9), rig.init ? U.expK(2, dt) : 1);
+    rig.fov = U.lerp(rig.fov, (landShot ? 56 : 60) + U.clamp((f.speed - 55) * 0.25, -5, 9), rig.init ? U.expK(2, dt) : 1);
     rig.init = true;
     const sh = (f.shake || 0) * 0.4;
     const sx = (U.noise2(t * 23.1, 3.7) - 0.5) * 2 * sh, sy = (U.noise2(t * 19.3, 9.1) - 0.5) * 2 * sh;
     const fx = Math.sin(rig.yaw), fz = -Math.cos(rig.yaw), rx = Math.cos(rig.yaw), rz = Math.sin(rig.yaw);
     const eye = [rig.x + rx * sx + Math.sin(t * 0.55) * 0.12, rig.y + sy + Math.sin(t * 0.42 + 1) * 0.1, rig.z + rz * sx];
     const ahead = 13 + f.speed * 0.11;
-    const tgt = [f.x + fx * ahead, f.y + 1.7 + Math.sin(f.pitch) * 2.5 + (f.onGround ? 0.9 : 0), f.z + fz * ahead];
+    const tgt = [f.x + fx * ahead, f.y + (landShot ? 1.35 : 1.7) + Math.sin(f.pitch) * 2.5 + (f.onGround ? 0.9 : 0), f.z + fz * ahead];
     return AP.Camera.make(eye, tgt, [0, 1, 0], rig.fov, G.aspect, f.roll * 0.1);
   }
   function camCockpit(f) {
@@ -274,8 +277,9 @@
     return AP.Camera.make(eye, [f.x, f.y + 0.8, f.z], [0, 1, 0], 50, G.aspect, 0, 0.6, 46000);
   }
   function camDebriefBg() {
-    const t = G.time, eye = [1250 + Math.sin(t * 0.05) * 30, 150 + Math.sin(t * 0.07) * 6, 2050], tgt = [1700, 235, -2800];
-    return AP.Camera.make(eye, tgt, [0, 1, 0], 46, G.aspect, 0, 1, 46000);
+    // brighter backdrop: over the sea north of Havenport toward Gull Rock, Kestrel and the aurora
+    const t = G.time, eye = [1430 + Math.sin(t * 0.05) * 28, 178 + Math.sin(t * 0.07) * 6, 1620], tgt = [1880, 250, -2600];
+    return AP.Camera.make(eye, tgt, [0, 1, 0], 52, G.aspect, 0, 1, 46000);
   }
   function updateCamera(dt) {
     const st = G.state;
@@ -334,7 +338,7 @@
 
   // ---------------- Staged screenshot scenes ----------------
   function stageShot(kind) {
-    G.shotStaged = true; G.fxOverride = null;
+    G.shotStaged = true; G.fxOverride = null; G.stageKind = kind;
     if (kind === 'title') {
       AP.Mission.stageTitle(G); G.state = 'title'; G.profile.selected = 0;
       G.camRig = null; updateCamera(0);
@@ -342,7 +346,7 @@
       AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.03; G.lookPitch = 0; G.shotStaged = true;
       updateCamera(0.016); updateCamera(0.016);
     } else if (kind === 'landing') {
-      AP.Mission.stageLanding(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.13; G.lookPitch = 0; G.shotStaged = true;
+      AP.Mission.stageLanding(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = -0.21; G.lookPitch = 0; G.shotStaged = true;
       updateCamera(0.016); updateCamera(0.016);
     } else if (kind === 'debrief') {
       AP.Mission.stageDebrief(G); G.state = 'debrief'; G.debriefSel = 0; G.cam = camDebriefBg();

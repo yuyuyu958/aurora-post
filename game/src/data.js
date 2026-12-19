@@ -39,7 +39,7 @@
   // ---- Airstrips. hdg = landing / take-off direction (deg clockwise from north). elev is computed by terrain.js ----
   D.AIRPORTS = [
     { id: 'haven', name: { en: 'Havenport', zh: '港湾镇' }, x: 900, z: 3900, hdg: 22, len: 880, wid: 34, town: { en: 'Havenport', zh: '港湾镇' } },
-    { id: 'kestrel', name: { en: 'Kestrel Cay', zh: '红隼礁' }, x: 2500, z: -2300, hdg: 352, len: 560, wid: 26, town: { en: 'Kestrel', zh: '红隼镇' } },
+    { id: 'kestrel', name: { en: 'Kestrel Cay', zh: '红隼礁' }, x: 2500, z: -2300, hdg: 352, len: 620, wid: 36, town: { en: 'Kestrel', zh: '红隼镇' } },
     { id: 'skarn', name: { en: 'Skarn Shelf', zh: '斯卡恩台地' }, x: -2900, z: -500, hdg: 128, len: 500, wid: 24, town: { en: 'Skarn', zh: '斯卡恩' } },
     { id: 'lowmoor', name: { en: 'Lowmoor', zh: '低沼镇' }, x: -2600, z: 3100, hdg: 68, len: 760, wid: 34, town: { en: 'Lowmoor', zh: '低沼镇' } },
     { id: 'drift', name: { en: 'Drift Atoll', zh: '浮冰环礁' }, x: 4200, z: 1100, hdg: 38, len: 440, wid: 24, town: { en: 'Drift', zh: '浮冰站' } },
@@ -48,15 +48,32 @@
 
   // ---- Lit towns and villages. n = number of street/window light sprites; glow = soft amber bloom strength ----
   D.TOWNS = [
-    { x: 860, z: 3330, r: 190, n: 74, glow: 1 }, { x: 560, z: 3540, r: 130, n: 30, glow: 0.5 },
-    { x: 2070, z: -2520, r: 140, n: 46, glow: 0.85 }, { x: 2710, z: -2090, r: 105, n: 24, glow: 0.5 },
+    // Havenport (home island) — richer town lights read behind the runway in the title shot
+    { x: 860, z: 3330, r: 190, n: 108, glow: 1.0 }, { x: 560, z: 3540, r: 145, n: 46, glow: 0.6 }, { x: 1140, z: 3340, r: 110, n: 24, glow: 0.5 },
+    // Kestrel Cay — main village west of the strip, harbour town east, hillside hamlets (all visible on the approach)
+    { x: 2070, z: -2520, r: 155, n: 66, glow: 1.0 }, { x: 2710, z: -2090, r: 125, n: 46, glow: 0.9 },
+    { x: 2985, z: -2170, r: 95, n: 24, glow: 0.55 }, { x: 2260, z: -2080, r: 80, n: 18, glow: 0.45 },
     { x: -3260, z: -430, r: 110, n: 24, glow: 0.6 },
     { x: -2330, z: 3330, r: 170, n: 58, glow: 1 }, { x: -2870, z: 2960, r: 95, n: 18, glow: 0.4 },
     { x: 4400, z: 1040, r: 125, n: 34, glow: 0.8 },
     { x: -2880, z: -3010, r: 125, n: 34, glow: 0.8 }, { x: -3350, z: -3270, r: 85, n: 14, glow: 0.4 },
     { x: 300, z: -700, r: 120, n: 28, glow: 0.7 }, { x: -800, z: 1500, r: 140, n: 34, glow: 0.8 },
     { x: -700, z: -2500, r: 100, n: 16, glow: 0.4 }, { x: 3300, z: 2600, r: 120, n: 20, glow: 0.5 },
-    { x: 700, z: -1400, r: 100, n: 18, glow: 0.5 }, { x: -1400, z: 800, r: 85, n: 12, glow: 0.3 }
+    { x: 700, z: -1400, r: 100, n: 18, glow: 0.5 }, { x: -1400, z: 800, r: 85, n: 12, glow: 0.3 },
+    // Hamlets on the islands of the Havenport–Kestrel run (Gull Rock lighthouse rock and its neighbour)
+    { x: 2090, z: 420, r: 70, n: 14, glow: 0.45 }, { x: 1825, z: 935, r: 80, n: 16, glow: 0.5 }
+  ];
+
+  // Lit harbours and moored boats: boat/street lamps are scattered over open water within r of (x, z) that is
+  // still close to shore, so coastal villages get a warm (and sometimes cool-white) harbour glow.
+  D.HARBORS = [
+    { x: 3335, z: -2030, r: 80, n: 22 },   // Kestrel east harbour, right of the approach
+    { x: 2780, z: -1520, r: 110, n: 20 },  // boats off Kestrel's south coast
+    { x: 1965, z: 490, r: 62, n: 12 },     // Gull Rock moorings
+    { x: 1660, z: 900, r: 70, n: 12 },     // boats off the near islet
+    { x: 1280, z: 3080, r: 90, n: 20 },    // Havenport north bay
+    { x: -800, z: 1680, r: 80, n: 16 },    // boats off the west-coast village
+    { x: 2830, z: 2360, r: 90, n: 14 }     // outer south-east islet
   ];
 
   // ---- Lighthouses: rotating beam + warm lantern room. Ground height computed by terrain.js ----
@@ -185,7 +202,7 @@
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----
   D.STAGE = {
     flight: { x: 1520, z: 680, y: 140, hdg: 36, speed: 64, throttle: 0.6, fuel: 72, temp: 84, time: 168, roll: -0.06, pitch: 0.025 },
-    landing: { dist: 440, lat: -6, hdgOff: 0, agl: 54, speed: 37, throttle: 0.34, time: 252 }
+    landing: { dist: 165, lat: -4, hdgOff: 0, agl: 54, speed: 37, throttle: 0.34, time: 252 }
   };
 
   AP.DATA = D;
