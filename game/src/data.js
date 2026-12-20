@@ -310,7 +310,8 @@
     { id: 'rival_crush', name: { en: 'Vesper Demolition', zh: '完胜暮星' }, desc: { en: 'Beat VESPER to touchdown by 15 seconds or more.', zh: '领先暮星号 15 秒以上完成着陆。' } },
     { id: 'aurora_crown', name: { en: 'Aurora Crown', zh: '极光之冠' }, desc: { en: 'Complete the Aurora Crown finale contract with a runway landing.', zh: '以跑道着陆完成终章合同“极光之冠”。' } },
     { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all thirteen contracts of the Aurora Post career.', zh: '完成极光邮政的全部十三份合同。' } },
-    { id: 'good_samaritan', name: { en: 'Good Samaritan', zh: '雪中送炭' }, desc: { en: 'Answer a distress beacon and drop emergency supplies mid-contract.', zh: '在合同途中响应遇险信标并空投应急物资。' } }
+    { id: 'good_samaritan', name: { en: 'Good Samaritan', zh: '雪中送炭' }, desc: { en: 'Answer a distress beacon and drop emergency supplies mid-contract.', zh: '在合同途中响应遇险信标并空投应急物资。' } },
+    { id: 'named_plane', name: { en: 'Naming Ceremony', zh: '命名仪式' }, desc: { en: 'Name your aircraft and paint its registration on the tail.', zh: '为你的飞机命名，并在机尾漆上注册号。' } }
   ];
   D.RANKS = [
     { xp: 0, name: { en: 'Cadet', zh: '见习飞行员' } },
@@ -457,6 +458,16 @@
     { id: 'avgas', name: { en: 'Avgas 100LL', zh: '100LL 航空汽油' }, priceMul: 1.0, burnMul: 1.0, desc: { en: 'Standard mix. Baseline price and burn.', zh: '标准燃油，价格与油耗均为基准。' } },
     { id: 'winter', name: { en: 'Winter Blend', zh: '冬季混合油' }, priceMul: 1.20, burnMul: 0.93, desc: { en: '+20% price, burns 7% leaner in cold air.', zh: '价格 +20%，冷空气中油耗降低 7%。' } },
     { id: 'eco', name: { en: 'Coastal Eco-Fuel', zh: '海岸环保油' }, priceMul: 0.85, burnMul: 1.07, desc: { en: '15% cheaper, burns 7% richer.', zh: '便宜 15%，油耗高 7%。' } }
+  ];
+
+  // ---- Plane naming ceremony presets: name + registration tail number ----
+  D.PLANE_NAMES = [
+    { name: { en: 'Aurora Wren', zh: '极光鹪鹩' }, reg: 'AP-041' },
+    { name: { en: 'Night Heron', zh: '夜鹭' }, reg: 'AP-207' },
+    { name: { en: 'Old Lantern', zh: '老灯笼' }, reg: 'AP-113' },
+    { name: { en: 'Polar Kestrel', zh: '极地红隼' }, reg: 'AP-352' },
+    { name: { en: 'Star Ferry', zh: '星渡' }, reg: 'AP-888' },
+    { name: { en: 'Mistral', zh: '密史脱拉' }, reg: 'AP-619' }
   ];
 
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----

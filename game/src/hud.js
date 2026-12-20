@@ -136,6 +136,7 @@
     const fuelPct = f.fuel, lowFuel = fuelPct <= D.BINGO_PCT;
     ctx.save();
     ctx.lineJoin = 'round';
+    if (g.viewMode !== 'cockpit' && g.state === 'flight') HUD.registrationOnPlane(ctx, g);
     if (g.viewMode === 'cockpit') HUD.cockpitFrame(ctx, g);
     // ---------- top bar ----------
     UI.panel(ctx, 18, 12, 1244, 46, { r: 10, tick: true, lw: 1.3 });
@@ -539,6 +540,34 @@
     UI.rrect(ctx, x + 10, y + 122, w - 20, 13, 5); ctx.fillStyle = onCorridor ? 'rgba(16,70,74,0.75)' : 'rgba(8,16,38,0.75)'; ctx.fill();
     UI.text(ctx, stTxt, x + 14, y + 131.5, AP.font(700, 8.8), stCol, 'left');
     UI.text(ctx, L('hud.navTo') + ' ' + b.letter, x + w - 14, y + 131.5, AP.font(700, 8.8), C.dim, 'right');
+  };
+
+  // Registration tail number painted on the rear fuselage (projected from the 3D aircraft; used in title & chase flight).
+  HUD.registrationOnPlane = function (ctx, g) {
+    const f = g && g.flight, cam = g && g.cam, p = g && g.profile;
+    if (!f || !cam || !cam.eye || !p || !AP.Camera || !AP.Camera.project) return;
+    const project = AP.Camera.project;
+    const reg = p.planeReg || 'AP-000'; if (!reg) return;
+    const fx = Math.sin(f.yaw), fz = -Math.cos(f.yaw), rx = Math.cos(f.yaw), rz = Math.sin(f.yaw);
+    const lat = (cam.eye[0] - f.x) * rx + (cam.eye[2] - f.z) * rz;
+    // side of the fuselage facing the camera; when the camera sits dead astern (chase view) use the starboard shoulder
+    const side = Math.abs(lat) < 0.9 ? 1 : (lat >= 0 ? 1 : -1);
+    const back = 2.25, x = f.x - fx * back + rx * side * 1.1, z = f.z - fz * back + rz * side * 1.1, y = f.y + 1.16;
+    const pb = project(cam, x, y, z);
+    if (!pb.ok || !pb.front || pb.x < 40 || pb.x > 1240 || pb.y < 40 || pb.y > 690) return;
+    const dist = Math.hypot(cam.eye[0] - x, cam.eye[1] - y, cam.eye[2] - z), pc = 720 / (2 * Math.max(5, dist) * Math.tan(U.rad(cam.fov || 55) / 2));
+    const fs = U.clamp(pc * 0.34, 7, 22);
+    let ang;
+    if (g.state === 'title') {
+      // align with the fuselage axis as projected, always reading left-to-right on screen
+      const pa = project(cam, x + fx * 1.7, y, z + fz * 1.7), pbk = project(cam, x - fx * 1.7, y - 0.1, z - fz * 1.7);
+      let vx = pa.x - pbk.x, vy = pa.y - pbk.y; if (!pa.ok || !pbk.ok || vx < 0) { vx = -vx; vy = -vy; }
+      ang = U.clamp(Math.atan2(vy, vx), -0.55, 0.55);
+    } else ang = U.clamp(f.roll * 0.35 - 0.09, -0.4, 0.4);
+    ctx.save(); ctx.translate(pb.x, pb.y); ctx.rotate(ang); ctx.font = AP.font(900, Math.round(fs * 10) / 10);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = Math.max(1.4, fs * 0.18); ctx.strokeStyle = 'rgba(14,10,28,0.8)'; ctx.strokeText(reg, 0, 0);
+    ctx.fillStyle = 'rgba(255,240,208,0.96)'; ctx.fillText(reg, 0, 0); ctx.restore();
   };
 
   // Passenger seat chip: named traveller + live comfort meter (turbulence, bank and landing affect it).

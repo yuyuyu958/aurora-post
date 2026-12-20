@@ -129,6 +129,10 @@
     } catch (err) { try { fallbackCopy(text); } catch (e2) { /* guarded */ } }
     AP.Audio.blip(text ? 'ok' : 'warn');
   }
+  function applyNaming() {
+    const res = AP.Mission.namePlane(G, G.namingIdx || 0);
+    G.namingOpen = false; if (res.ok) { G.namingAt = G.clock; AP.Audio.blip('ring', 4); }
+  }
   function doPrestige() {
     const res = AP.Mission.prestige(G);
     if (res.ok) { G.prestigeConfirm = false; G.prestigeAt = G.clock; AP.Audio.blip('ring', 5); }
@@ -189,6 +193,16 @@
     else if (id === 'replay:speed') { const sp = [1, 2, 4], i = sp.indexOf(G.replaySpeed || 1); G.replaySpeed = sp[(i + 1) % sp.length]; AP.Audio.blip('click'); }
     else if (id === 'replay:scrub') { if (G.report) { G.replayT = U.sat(((AP.UI.hx === undefined ? 176 : AP.UI.hx) - 98) / 172) * G.report.time; G.replayPlaying = false; } }
     else if (id === 'copy:summary') copySummary();
+    else if (id === 'day:0' || id === 'day:1' || id === 'day:2') { G.profile.flightDay = parseInt(id.slice(4), 10); if (!G.noSave) AP.Mission.saveProfile(G.profile); AP.Audio.blip('click'); }
+    else if (id === 'map:forecast') { G.mapForecast = !(G.mapForecast !== false); AP.Audio.blip('click'); }
+    else if (id === 'sort:open') { if (!G.sortOpen) { AP.Mission.startMailSort(G); AP.Audio.blip('click'); } }
+    else if (id.indexOf('sort:pick') === 0) { const r = AP.Mission.pickMailSort(G, parseInt(id.slice(9), 10)); if (r && r.done) { G.sortResultUntil = G.clock + 6; AP.Audio.blip(r.ok ? 'ring' : 'warn', 2); } else AP.Audio.blip(r && r.ok ? 'ok' : 'click'); }
+    else if (id === 'sort:skip') { AP.Mission.finishMailSort(G, true); G.sortResultUntil = G.clock + 6; AP.Audio.blip('click'); }
+    else if (id === 'naming:ask') { G.namingOpen = true; const cur = D.PLANE_NAMES.findIndex(n => n.reg === G.profile.planeReg); G.namingIdx = cur < 0 ? 0 : cur; AP.Audio.blip('click'); }
+    else if (id === 'naming:prev') { G.namingIdx = ((G.namingIdx || 0) + D.PLANE_NAMES.length - 1) % D.PLANE_NAMES.length; AP.Audio.blip('click'); }
+    else if (id === 'naming:next') { G.namingIdx = ((G.namingIdx || 0) + 1) % D.PLANE_NAMES.length; AP.Audio.blip('click'); }
+    else if (id === 'naming:yes') applyNaming();
+    else if (id === 'naming:cancel') { G.namingOpen = false; AP.Audio.blip('click'); }
     else if (id === 'prestige:ask') { if (AP.Mission.canPrestige(G.profile)) { G.prestigeConfirm = true; AP.Audio.blip('click'); } }
     else if (id === 'prestige:yes') doPrestige();
     else if (id === 'prestige:cancel') { G.prestigeConfirm = false; AP.Audio.blip('click'); }
@@ -200,11 +214,23 @@
   };
 
   // ---------------- Input ----------------
-  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyJ', 'KeyY', 'KeyK', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
+  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyJ', 'KeyY', 'KeyK', 'KeyU', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
   function logical(e) { return [(e.clientX - G.ox) / G.scale, (e.clientY - G.oy) / G.scale]; }
   function onKeyDown(code, repeat) {
     if (repeat) return;
     AP.Audio.onKey();
+    if (G.namingOpen) {
+      if (code === 'KeyY' || code === 'Enter') applyNaming();
+      else if (code === 'Escape' || code === 'KeyU') { G.namingOpen = false; AP.Audio.blip('click'); }
+      else if (code === 'ArrowLeft' || code === 'ArrowUp') { G.namingIdx = ((G.namingIdx || 0) + D.PLANE_NAMES.length - 1) % D.PLANE_NAMES.length; AP.Audio.blip('click'); }
+      else if (code === 'ArrowRight' || code === 'ArrowDown') { G.namingIdx = ((G.namingIdx || 0) + 1) % D.PLANE_NAMES.length; AP.Audio.blip('click'); }
+      return;
+    }
+    if (G.sortOpen) {
+      if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Digit4') { const r = AP.Mission.pickMailSort(G, parseInt(code.slice(5), 10) - 1); if (r && r.done) { G.sortResultUntil = G.clock + 6; AP.Audio.blip(r.ok ? 'ring' : 'warn', 2); } else AP.Audio.blip(r && r.ok ? 'ok' : 'click'); }
+      else if (code === 'Escape') { AP.Mission.finishMailSort(G, true); G.sortResultUntil = G.clock + 6; AP.Audio.blip('click'); }
+      return;
+    }
     if (G.prestigeConfirm) {
       if (code === 'KeyY') doPrestige();
       else if (code === 'KeyP' || code === 'Escape' || code === 'Enter') { G.prestigeConfirm = false; AP.Audio.blip('click'); }
@@ -245,6 +271,9 @@
         else if (code === 'KeyH') G.onAction('hangar');
         else if (code === 'KeyG') G.onAction('league');
         else if (code === 'KeyP') { if (AP.Mission.canPrestige(G.profile)) { G.prestigeConfirm = true; AP.Audio.blip('click'); } }
+        else if (code === 'KeyU') G.onAction('naming:ask');
+        else if (code === 'KeyS') G.onAction('sort:open');
+        else if (code === 'ArrowLeft' || code === 'ArrowRight') { G.profile.flightDay = ((G.profile.flightDay || 0) + (code === 'ArrowRight' ? 1 : 2)) % 3; if (!G.noSave) AP.Mission.saveProfile(G.profile); AP.Audio.blip('click'); }
         else if (code === 'KeyT') G.onAction('feats');
         else if (code === 'KeyM') G.onAction('map');
         else if (code === 'KeyF') G.onAction('school');
@@ -276,6 +305,7 @@
         break;
       case 'map':
         if (code === 'KeyM') gotoTitle();
+        else if (code === 'KeyF') G.onAction('map:forecast');
         else if (code === 'ArrowUp') selectContract(G.profile.selected - 3);
         else if (code === 'ArrowDown') selectContract(G.profile.selected + 3);
         else if (code === 'ArrowLeft') selectContract(G.profile.selected - 1);
@@ -589,7 +619,7 @@
   // ---------------- Staged screenshot scenes ----------------
   function stageShot(kind) {
     G.shotStaged = true; G.fxOverride = null; G.stageKind = kind;
-    if (G.profile && (kind === 'title' || kind === 'flight' || kind === 'landing' || kind === 'cockpit')) { G.profile.livery = 'festival_gold'; if (G.profile.feats.indexOf('festival_ring') < 0) G.profile.feats.push('festival_ring'); G.profile.auroraAlbum = [{ rarity: 'rare', kp: 5, surge: 62, cid: 0, t: 120 }, { rarity: 'epic', kp: 7, surge: 88, cid: 1, t: 180 }, { rarity: 'legend', kp: 9, surge: 100, cid: 2, t: 210 }]; }
+    if (G.profile && (kind === 'title' || kind === 'flight' || kind === 'landing' || kind === 'cockpit')) { G.profile.livery = 'festival_gold'; if (G.profile.feats.indexOf('festival_ring') < 0) G.profile.feats.push('festival_ring'); G.profile.auroraAlbum = [{ rarity: 'rare', kp: 5, surge: 62, cid: 0, t: 120 }, { rarity: 'epic', kp: 7, surge: 88, cid: 1, t: 180 }, { rarity: 'legend', kp: 9, surge: 100, cid: 2, t: 210 }]; G.profile.planeName = AP.D(D.PLANE_NAMES[0].name); G.profile.planeReg = D.PLANE_NAMES[0].reg; G.profile.namingDone = true; G.profile.flightDay = 0; }
     if (kind === 'title') {
       AP.Mission.stageTitle(G); G.state = 'title'; G.profile.selected = 0;
       G.camRig = null; updateCamera(0);
@@ -663,6 +693,7 @@
         if (f) { const rr = f.touchdown; if (rr) { f.pitchIn = 0; f.rollIn = 0; f.yawIn = 0; } }
       }
     }
+    if (G.sortOpen && AP.Mission.tickMailSort) AP.Mission.tickMailSort(G, dt);
     if (st === 'debrief' && G.report && G.replayPlaying) {
       G.replayT = Math.min(G.report.time, (G.replayT || 0) + dt * (G.replaySpeed || 1));
       if (G.replayT >= G.report.time) G.replayPlaying = false;
@@ -728,6 +759,8 @@
       }
     }
     else if (st === 'debrief') AP.Screens.drawDebrief(ctx, G);
+    if (G.namingOpen) AP.Screens.drawNamingModal(ctx, G);
+    if (G.sortOpen) AP.Screens.drawSortModal(ctx, G);
     if (G.prestigeConfirm) AP.Screens.drawPrestigeConfirm(ctx, G);
     const reg = st === 'flight' ? null : AP.UI.press(AP.UI.hx, AP.UI.hy);
     const cur = reg && !reg.disabled ? 'pointer' : st === 'flight' ? (G.drag ? 'grabbing' : 'crosshair') : 'default';

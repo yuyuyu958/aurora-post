@@ -14,6 +14,73 @@
   MS.leagueDefault = function () { const pts = { you: 0 }; D.RIVALS.forEach(r => { pts[r.id] = 0; }); return { pts, rounds: 0, wins: 0, bestPos: 7, last: null }; };
   MS.townRepDefault = function () { const o = {}; D.AIRPORTS.forEach(a => { o[a.id] = 0; }); return o; };
   MS.speciesDefault = function () { const o = {}; (D.WILDLIFE || []).forEach(w => { o[w.id] = 0; }); return o; };
+  // 3-day weather outlook & tailwind planning windows (deterministic per date + contract).
+  MS.forecastFor = function (dateStr, idx) {
+    const ds = dateStr || MS.todayStr(), c = D.CONTRACTS[idx] || D.CONTRACTS[0], from = MS.apById(c.from), to = MS.apById(c.to), b0 = U.bearingTo(to.x - from.x, to.z - from.z);
+    const out = []; let h = 5381;
+    for (let i = 0; i < ds.length; i++) h = (Math.imul(h, 33) ^ ds.charCodeAt(i)) >>> 0;
+    for (let d = 0; d < 3; d++) {
+      let dir, kt;
+      if (d === 0) { dir = c.wind.dir; kt = c.wind.kt; }
+      else if (d === 1) { dir = U.wrap360(c.wind.dir + (((idx + h) % 2 ? 1 : -1) * (30 + (idx % 3) * 12))); kt = c.wind.kt + 4; }
+      else { dir = U.wrap360(c.wind.dir + (((idx + h + 1) % 2 ? 1 : -1) * (50 + ((idx + 1) % 3) * 14))); kt = c.wind.kt + 8 + (idx % 2) * 3; }
+      dir = Math.round(U.wrap360(dir)); kt = Math.max(2, Math.round(kt));
+      const tailwindKt = Math.round(Math.cos(U.rad((dir + 180) - b0)) * kt * 10) / 10;
+      out.push({ day: d, dir, kt, tailwindKt, bonus: d > 0 && tailwindKt >= 3, front: { x: -3400 + ((d * 2300 + (idx * 311 + h % 500)) % 6800), z: -2200 + ((d * 1300 + idx * 421 + h % 300) % 4600), tilt: -0.5 + ((d + idx) % 3) * 0.45, speed: 5 + d * 2 + (idx % 3) } });
+    }
+    return out;
+  };
+  MS.frontAt = function (f, t) { return { x: ((-3400 + (f.front ? 0 : 0) + (t * f.speed * 2.2)) % 7600 + 7600) % 7600 - 3700 + (f.front ? f.front.x + 3400 : 0), z: f.front ? f.front.z : 0, tilt: f.front ? f.front.tilt : 0 }; };
+  // Pre-flight mail sorting minigame: 6 deterministic letters to sort by town within 14 s (skippable).
+  MS.mailSortRound = function (dateStr) {
+    const ds = dateStr || MS.todayStr(); let h = 2166136261 >>> 0;
+    for (let i = 0; i < ds.length; i++) { h ^= ds.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    const rng = U.rng(h), towns = D.AIRPORTS.map(a => a.id), items = [];
+    const senders = ['Harbour Lights Hotel', 'Gull Rock Lighthouse', 'Kestrel Boatyard', 'Lowmoor Bakery', 'Drift Radio Station', 'Skarn Rangers Hut', 'Frosthollow Inn', 'Havenport Post Office'];
+    for (let i = 0; i < 6; i++) {
+      const ti = Math.floor(rng() * towns.length), target = towns[ti], choices = [target];
+      while (choices.length < 4) { const t2 = towns[Math.floor(rng() * towns.length)]; if (choices.indexOf(t2) < 0) choices.push(t2); }
+      for (let k = choices.length - 1; k > 0; k--) { const j = Math.floor(rng() * (k + 1)); const tmp = choices[k]; choices[k] = choices[j]; choices[j] = tmp; }
+      items.push({ id: i, town: target, sender: senders[(i + Math.floor(rng() * 3)) % senders.length], choices });
+    }
+    return items;
+  };
+  MS.startMailSort = function (G) {
+    G.sortRound = MS.mailSortRound((G.daily && G.daily.date) || MS.todayStr()); G.sortIdx = 0; G.sortCorrect = 0; G.sortT = 14; G.sortOpen = true; G.sortDone = false; G.sortResult = null;
+    return G.sortRound;
+  };
+  MS.finishMailSort = function (G, skipped) {
+    if (!G || !G.sortOpen && G.sortDone) return G && G.sortResult;
+    const correct = G.sortCorrect || 0, pct = Math.round(correct * 0.5 * 10) / 10, p = G.profile;
+    G.sortResult = { correct, pct, total: 6 };
+    if (p && !p.namingGuardNoSave) {
+      if (correct > 0 || !p.sortPending) { p.sortPending = pct; p.sortPendingCount = correct; }
+      p.sortLast = correct;
+      if (!G.noSave) MS.saveProfile(p);
+    }
+    G.sortOpen = false; G.sortDone = true; G.sortIdx = 0; G.sortCorrect = 0; G.sortT = 0;
+    if (G.sortRound) G.sortRound = G.sortRound; // keep last round for result display
+    return G.sortResult;
+  };
+  MS.pickMailSort = function (G, choiceIdx) {
+    if (!G || !G.sortOpen || G.sortDone) return { ok: false };
+    const item = G.sortRound[G.sortIdx]; if (!item) { MS.finishMailSort(G, false); return { ok: true, done: true }; }
+    const pick = item.choices[choiceIdx], ok = pick === item.town;
+    if (ok) G.sortCorrect = (G.sortCorrect || 0) + 1;
+    G.sortIdx++;
+    const done = G.sortIdx >= G.sortRound.length;
+    if (done) MS.finishMailSort(G, false);
+    return { ok, done, idx: G.sortIdx, correct: G.sortCorrect };
+  };
+  MS.tickMailSort = function (G, dt) { if (!G || !G.sortOpen) return; G.sortT = Math.max(0, (G.sortT || 0) - dt); if (G.sortT <= 0) MS.finishMailSort(G, false); };
+  MS.namePlane = function (G, idx) {
+    const p = G && G.profile; if (!p) return { ok: false };
+    const opt = D.PLANE_NAMES[((idx || 0) % D.PLANE_NAMES.length + D.PLANE_NAMES.length) % D.PLANE_NAMES.length];
+    p.planeName = AP.D(opt.name); p.planeReg = opt.reg; p.namingDone = true;
+    let newFeat = false; if (p.feats.indexOf('named_plane') < 0) { p.feats.push('named_plane'); newFeat = true; }
+    if (!G.noSave) MS.saveProfile(p);
+    return { ok: true, name: p.planeName, reg: p.planeReg, feat: 'named_plane', newFeat: newFeat, idx: (idx || 0) % D.PLANE_NAMES.length };
+  };
   MS.passengerFor = function (idx) { const id = D.PASSENGER_ROUTES && D.PASSENGER_ROUTES[idx]; return id ? (D.PASSENGERS.filter(p => p.id === id)[0] || null) : null; };
   MS.fuelGrade = function (p, id) { const want = id || (p && p.fuelGrade) || 'avgas'; return (D.FUEL_GRADES || []).filter(g => g.id === want)[0] || D.FUEL_GRADES[0]; };
   MS.plannedFuel = function (p) { const base = (p && p.fuelLoad) || 100; return U.clamp(base + (p && p.tankering ? 15 : 0), 0, 100); };
@@ -52,7 +119,7 @@
     return {
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0, wear: 0,
       upgrades: { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 },
-      settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [], fuelGrade: 'avgas', tankering: false, auroraAlbum: [],
+      settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [], fuelGrade: 'avgas', tankering: false, auroraAlbum: [], planeName: '', planeReg: 'AP-000', namingDone: false, flightDay: 0, sortPending: 0, sortPendingCount: 0, sortLast: 0,
       feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0, species: MS.speciesDefault(), grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, league: MS.leagueDefault(), townRep: MS.townRepDefault(), prestige: 0, cycleCrown: false, lang: 'en', sound: true
     };
   };
@@ -76,6 +143,7 @@
     if (p.league.rounds === undefined) p.league.rounds = 0; if (p.league.wins === undefined) p.league.wins = 0; if (!p.league.bestPos) p.league.bestPos = 7;
     if (!p.townRep || typeof p.townRep !== 'object') p.townRep = MS.townRepDefault();
     D.AIRPORTS.forEach(a => { if (p.townRep[a.id] === undefined) p.townRep[a.id] = 0; });
+    if (p.planeName === undefined) p.planeName = ''; if (p.planeReg === undefined) p.planeReg = 'AP-000'; if (p.namingDone === undefined) p.namingDone = false; if (p.flightDay === undefined) p.flightDay = 0; if (p.sortPending === undefined) p.sortPending = 0; if (p.sortPendingCount === undefined) p.sortPendingCount = 0; if (p.sortLast === undefined) p.sortLast = 0;
     if (p.fuelGrade === undefined) p.fuelGrade = 'avgas'; if (p.tankering === undefined) p.tankering = false; if (!Array.isArray(p.auroraAlbum)) p.auroraAlbum = [];
     if (p.prestige === undefined) p.prestige = 0;
     if (p.cycleCrown === undefined) p.cycleCrown = false;
@@ -572,11 +640,14 @@
     M.atc = { step: 0, done: { taxi: false, takeoff: false, approach: false, landing: false }, approachIssued: false, landingIssued: false, pattern: false };
     M.passenger = MS.passengerFor(idx); M.comfort = M.passenger ? 100 : null;
     M.fuelGrade = fgS.id; M.burnMul = fgS.burnMul; M.tankered = opts.fuelLoad === undefined && !!G.profile.tankering; M.fuelPrice = MS.fuelPrice(G.profile, c.from, fgS.id); M.reservePct = MS.reserveFor(c);
+    const fcW = MS.forecastFor((G.daily && G.daily.date) || MS.todayStr(), idx)[G.profile.flightDay || 0] || { dir: c.wind.dir, kt: c.wind.kt, tailwindKt: 0 };
+    M.windDay = G.profile.flightDay || 0; M.windDir = fcW.dir; M.windKt = fcW.kt; M.windTail = fcW.tailwindKt || 0; M.gustPeak = M.windKt;
     M.auroraShots = []; M.auroraCool = 0; M.reserveWarned = false;
     G.radio = [];
     MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
-    MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') });
-    if (!opts.staged) { MS.radio(G, 'radio.rivalStart', {}); MS.radio(G, 'radio.atcTaxi', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') }); }
+    MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: M.windDir, wk: String(M.windKt).padStart(2, '0') });
+    if (!opts.staged) { MS.radio(G, 'radio.rivalStart', {}); MS.radio(G, 'radio.atcTaxi', { rwy: from.rwyNum, wd: M.windDir, wk: String(M.windKt).padStart(2, '0') }); }
+    if (G.profile.sortPending > 0 && !opts.staged) MS.radio(G, 'radio.wrenSort', { n: G.profile.sortPendingCount || 0, p: G.profile.sortPending });
     if (M.passenger && !opts.staged) MS.radio(G, 'radio.paxBoard', { n: AP.D(M.passenger.name), q: AP.D(M.passenger.quote) });
     MS.sample(M, G.flight, true);
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase';
@@ -785,7 +856,8 @@
     if (M.cells) for (let ci = 0; ci < M.cells.length; ci++) { const cell = M.cells[ci], cp = MS.cellAt(cell, M.time), dc = Math.hypot(f.x - cp.x, f.z - cp.z), inf = (1 - U.smooth(cell.r * 0.52, cell.r * 1.04, dc)) * cell.intensity; if (inf > effBest) { effBest = inf; effStorm = { x: cp.x, z: cp.z, r: cell.r, intensity: cell.intensity }; } }
     M.effStorm = effStorm;
     const wl = MS.windLayer(f.agl);
-    F.update(f, inp, dt, { wind: { dir: c.wind.dir + wl.dirOff, kt: c.wind.kt * wMul * wl.mul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul, heavy: M.cargoDef && M.cargoDef.heavy ? 1 : 0, burnMul: M.burnMul || 1 });
+    const wDirU = M.windDir !== undefined ? M.windDir : c.wind.dir, wKtU = M.windKt !== undefined ? M.windKt : c.wind.kt;
+    F.update(f, inp, dt, { wind: { dir: wDirU + wl.dirOff, kt: wKtU * wMul * wl.mul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul, heavy: M.cargoDef && M.cargoDef.heavy ? 1 : 0, burnMul: M.burnMul || 1 });
     M.windLayer = wl.id;
     updateRivalAndEmg(G, M, f, c, dt);
     // plane systems timers: hot/cold exposure and peak temperature feed the maintenance line & gauges
@@ -884,7 +956,7 @@
     M.gustCool = Math.max(0, (M.gustCool || 0) - dt);
     const gk = f.gustKt || 0, gPeak = Math.max(M.gustPeak || 0, gk);
     M.gustPeak = gPeak;
-    const wrNow = F.windRel(f), xwAbs = Math.abs(wrNow.cross), excess = gk - c.wind.kt;
+    const wrNow = F.windRel(f), xwAbs = Math.abs(wrNow.cross), excess = gk - wKtU;
     if (excess >= 3 && xwAbs >= 4 && M.gustCool <= 0 && !f.landed && !f.onGround) {
       M.gustCool = 11;
       MS.radio(G, 'radio.gust', { g: gk, x: Math.round(xwAbs) });
@@ -1074,6 +1146,8 @@
     const townBefore = (p.townRep && p.townRep[destTown]) || 0, townAfter = townBefore + repGain;
     const repTierOld = MS.repTierForPoints(townBefore), repTierNew = MS.repTierForPoints(townAfter);
     const skySeenIds = Object.keys(M.skySeen || {}).filter(k => M.skySeen[k]), skyN0 = skySeenIds.length;
+    const sortPct = Math.max(0, p.sortPending || 0), sortN = p.sortPendingCount || 0;
+    const fcFin = MS.forecastFor(leagueDate, G.contractIdx)[M.windDay || 0] || null, planWin = (M.windDay || 0) > 0 && !!(fcFin && (fcFin.tailwindKt || 0) >= 3);
     const atcDoneN = ['taxi', 'takeoff', 'approach', 'landing'].filter(k => M.atc && M.atc.done[k]).length, atcPattern = atcDoneN === 4;
     const wildIds = Object.keys(M.spotted || {}).filter(k => M.spotted[k]);
     const rivalTime = M.rival ? M.rival.time : MS.rivalTime(c, G.contractIdx);
@@ -1083,6 +1157,8 @@
       lines.push({ key: 'pay.void', amt: 0 });
     } else {
       lines.push({ key: 'pay.base', amt: base });
+      if (sortPct > 0) lines.push({ key: 'pay.mailSort', amt: Math.round(base * sortPct / 100), args: { n: sortN, p: sortPct } });
+      if (planWin) lines.push({ key: 'pay.planning', amt: Math.round(base * 0.04), args: { d: M.windDay || 0 } });
       const ratio = M.time / c.par, tb = timeBonus(ratio);
       lines.push({ key: tb >= 0 ? 'pay.time' : 'pay.timeOver', amt: Math.round(base * tb), args: { p: Math.round(Math.abs(tb) * 100) } });
       if (landed && td) { const lm = F.gradeMult[td.grade] || 0; const la = Math.round(base * lm); if (la !== 0) lines.push({ key: 'pay.landing', amt: la, args: { g: td.grade } }); }
@@ -1217,6 +1293,7 @@
       const lgP = p.league; league.field.forEach((e, i) => { lgP.pts[e.id] = (lgP.pts[e.id] || 0) + (D.LEAGUE_PTS[i] || 0); });
       lgP.rounds = (lgP.rounds || 0) + 1; if (league.pos === 1) lgP.wins = (lgP.wins || 0) + 1; lgP.bestPos = Math.min(lgP.bestPos || 7, league.pos);
       lgP.last = { contractIdx: G.contractIdx, pos: league.pos, pts: league.pts, date: leagueDate, rd: league.rivalDay.id };
+      p.sortPending = 0; p.sortPendingCount = 0;
       if (!p.townRep) p.townRep = MS.townRepDefault();
       p.townRep[destTown] = townAfter;
       MS.saveProfile(p);
@@ -1252,6 +1329,7 @@
       seasonId: seasonF.id, festivalId: activeFest ? activeFest.id : null, side: M.side ? { done: !!M.side.done, siteId: M.side.site.id } : null,
       townId: destTown, townGain: repGain, townTotal: townAfter, townTier: repTierNew.index, townTierUp: repTierNew.index > repTierOld.index,
       skySeen: skySeenIds, skyCount: skyN0, replayHead: 0, prestige: p.prestige || 0, prestigeMul: pMul,
+      mailSort: { n: sortN, pct: sortPct }, planning: planWin, flightDay: M.windDay || 0, windDir: M.windDir, windKt: M.windKt, planeName: p.planeName || '', planeReg: p.planeReg || 'AP-000',
       passenger: M.passenger ? { id: M.passenger.id, name: AP.D(M.passenger.name), comfort: Math.round(M.comfort === null || M.comfort === undefined ? 100 : M.comfort), tip: paxTipOut, pct: paxPctOut } : null,
       fuelGrade: M.fuelGrade || 'avgas', fuelPrice: M.fuelPrice || 1.2, tankered: !!M.tankered, reservePct: M.reservePct || 12,
       auroraPhotos: (M.auroraShots || []).slice(), auroraKp: MS.kpIndex(leagueDate, G.contractIdx),
@@ -1298,6 +1376,7 @@
     G.profile.prestige = 1; G.profile.cycleCrown = false;
     G.profile.stats.species = { whale: 2, seals: 1, puffins: 3, reindeer: 0 };
     G.profile.auroraAlbum = [{ rarity: 'rare', kp: 5, surge: 62, cid: 0, t: 120 }, { rarity: 'epic', kp: 7, surge: 88, cid: 1, t: 180 }, { rarity: 'legend', kp: 9, surge: 100, cid: 2, t: 210 }];
+    G.profile.planeName = AP.D(D.PLANE_NAMES[0].name); G.profile.planeReg = D.PLANE_NAMES[0].reg; G.profile.namingDone = true; G.profile.flightDay = 0; G.profile.sortPending = 0; if (G.profile.feats.indexOf('named_plane') < 0) G.profile.feats.push('named_plane');
     const f = G.flight, ap = MS.apById('haven');
     const u = -ap.len * 0.23;
     f.x = ap.x + ap.dirx * u; f.z = ap.z + ap.dirz * u; f.y = ap.elev + AP.PLANE_H; f.yaw = U.rad(ap.hdg);
@@ -1447,6 +1526,7 @@
       prestige: 1, prestigeMul: 1.15, atc: { readbacks: 4, pattern: true }, atcPattern: true, spotted: ['whale', 'puffins'],
       chapter: { idx: 0, n: 1, of: D.CHAPTERS.length, complete: false, justCompleted: false, first: true, last: false, finale: false, epilogue: false },
       passenger: null, fuelGrade: 'avgas', fuelPrice: 1.2, tankered: false, reservePct: 14, auroraPhotos: [], auroraKp: MS.kpIndex(MS.todayStr(), 0),
+      mailSort: { n: 0, pct: 0 }, planning: false, flightDay: 0, windDir: D.CONTRACTS[0].wind.dir, windKt: D.CONTRACTS[0].wind.kt, planeName: AP.D(D.PLANE_NAMES[0].name), planeReg: D.PLANE_NAMES[0].reg,
       pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) {
@@ -1455,6 +1535,8 @@
       G.profile.league = { pts: { you: 44, vesper: 41, kate: 33, juno: 28, skye: 24, moor: 19, rook: 15 }, rounds: 5, wins: 1, bestPos: 1, last: { contractIdx: 0, pos: 2, pts: 14, date: MS.todayStr(), rd: MS.rivalOfDay(MS.todayStr()).id } };
       G.profile.townRep = { haven: 14, kestrel: 12, skarn: 4, lowmoor: 8, drift: 6, frost: 3 };
       G.profile.prestige = 1; G.profile.cycleCrown = false; G.profile.stats.species = { whale: 2, seals: 1, puffins: 3, reindeer: 0 };
+      G.profile.planeName = AP.D(D.PLANE_NAMES[0].name); G.profile.planeReg = D.PLANE_NAMES[0].reg; G.profile.namingDone = true; G.profile.flightDay = 0; G.profile.sortPending = 0;
+      if (G.profile.feats.indexOf('named_plane') < 0) G.profile.feats.push('named_plane');
     }
     G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
     G.replayT = Math.round(report.time * 0.62); G.replayPlaying = false; G.replaySpeed = 2; G.copyStatus = ''; G.copyUntil = 0; G.clipboardText = '';

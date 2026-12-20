@@ -183,6 +183,25 @@
     }
     // scroll hint
     UI.text(ctx, (start > 0 ? '▲ ' : '') + (start + vis < n ? '▼' : ''), px + pw2 - 24, ly0 + vis * (rowH + gap) + 8, FONT(700, 11), C.dim, 'right');
+    // 3-day weather outlook strip with selectable tailwind windows (click a day or ← → on title)
+    if (AP.Mission.forecastFor) {
+      const fcList = AP.Mission.forecastFor((g.daily && g.daily.date) || AP.Mission.todayStr(), sel), selDay = p.flightDay || 0;
+      for (let di = 0; di < 3; di++) {
+        const fd = fcList[di], ox = px + 18 + di * 146, oy = py + 478, ow = 142, oh = 22, act = di === selDay;
+        UI.hot.push({ id: 'day:' + di, x: ox, y: oy, w: ow, h: oh });
+        UI.rrect(ctx, ox, oy, ow, oh, 6); ctx.fillStyle = act ? 'rgba(22,86,96,0.84)' : fd.bonus ? 'rgba(74,48,12,0.66)' : 'rgba(10,16,40,0.68)'; ctx.fill();
+        ctx.strokeStyle = act ? C.teal : fd.bonus ? 'rgba(255,179,71,0.68)' : 'rgba(255,255,255,0.10)'; ctx.lineWidth = act ? 1.4 : 1; ctx.stroke();
+        UI.text(ctx, L(['fc.d0', 'fc.d1', 'fc.d2'][di]) + ' ' + fd.dir + '°/' + String(fd.kt).padStart(2, '0'), ox + 6, oy + 15, FONT(700, 8.1), act ? C.cream : fd.bonus ? C.amberHi : C.dim, 'left');
+        UI.text(ctx, fd.bonus ? L('fc.tail', { p: 4 }) : '', ox + ow - 6, oy + 15, FONT(700, 7.6), C.amberHi, 'right');
+      }
+    }
+    // pre-flight mail sorting & aircraft naming buttons (+ Wren's result line)
+    UI.button(ctx, 'sort:open', 420, 586, 150, 28, '✉ ' + L('sort.btn') + (p.sortPending ? ' +' + p.sortPending + '%' : ''), { fs: 9.4 });
+    UI.button(ctx, 'naming:ask', 580, 586, 170, 28, '✎ ' + (p.planeName ? UI.ellipsis(ctx, p.planeName + ' · ' + (p.planeReg || 'AP-000'), 142, FONT(700, 9)) : L('name.btn') + ' ' + (p.planeReg || 'AP-000')), { fs: 9 });
+    if (g.sortResult && (g.clock || 0) < (g.sortResultUntil || 0)) {
+      const sr = g.sortResult, stxt = 'Wren: ' + L(sr.correct >= 4 ? 'sort.wrenGood' : sr.correct > 0 ? 'sort.wrenOk' : 'sort.wrenSkip', { n: sr.correct, p: sr.pct });
+      UI.text(ctx, UI.ellipsis(ctx, stxt, 330, FONT(700, 8.4)), 420, 579, FONT(700, 8.4), C.amberHi, 'left');
+    }
     // action buttons: primary row (Fly / School / Free Flight) + quiet secondary row (Hangar / Feats / Map)
     const by1 = py + 506, by2 = py + 544, bh = 31;
     UI.button(ctx, 'fly', px + 14, by1, 200, bh, L('fly'), { kind: 'primary', fs: 14, disabled: !unlocked });
@@ -192,6 +211,7 @@
     UI.button(ctx, 'feats', px + 134, by2, 112, bh, L('feats'), { fs: 10.5 });
     UI.button(ctx, 'map', px + 254, by2, 112, bh, L('mapBtn'), { fs: 10.5 });
     UI.button(ctx, 'league', px + 374, by2, 112, bh, L('lgBtn'), { fs: 10.5 });
+    if (AP.HUD && AP.HUD.registrationOnPlane) AP.HUD.registrationOnPlane(ctx, g);
     S.controlsStrip(ctx, g);
   };
 
@@ -558,6 +578,31 @@
     for (let k = 1; k < 5; k++) { ctx.beginPath(); ctx.moveTo(mx, my + mh * k / 5); ctx.lineTo(mx + mw, my + mh * k / 5); ctx.stroke(); }
     UI.text(ctx, 'N', mx + 22, my + 26, FONT(700, 15), C.amberHi, 'center');
     ctx.beginPath(); ctx.moveTo(mx + 22, my + 32); ctx.lineTo(mx + 16, my + 44); ctx.lineTo(mx + 28, my + 44); ctx.closePath(); ctx.fillStyle = C.amber; ctx.fill();
+    // --- weather forecast layer: moving cold/warm fronts + wind flow arrows for the selected flight day ---
+    const fcMapDate = (g.daily && g.daily.date) || AP.Mission.todayStr(), fcMap = AP.Mission.forecastFor ? AP.Mission.forecastFor(fcMapDate, sel) : [], selDayM = p.flightDay || 0;
+    if (g.mapForecast !== false && fcMap.length) {
+      for (let di = 0; di < 2; di++) {
+        const fd = fcMap[(selDayM + di) % 3], f0 = fd.front, baseX = ((-3400 + (f0.x + t * f0.speed * 55)) % 7400 + 7400) % 7400 - 3700, colF = di === 0 ? '150,215,255' : '255,166,120';
+        ctx.save(); ctx.strokeStyle = 'rgba(' + colF + ',' + (di === 0 ? 0.85 : 0.45) + ')'; ctx.lineWidth = di === 0 ? 3 : 2; ctx.setLineDash(di === 0 ? [] : [6, 5]);
+        ctx.beginPath();
+        for (let k = 0; k <= 24; k++) { const wzf = -3300 + k * 275, wxf = baseX + Math.sin(k * 0.55 + t * 0.7 + di) * 260 + wzf * f0.tilt * 0.28, px2 = wx(wxf), pz2 = wz(wzf); if (k === 0) ctx.moveTo(px2, pz2); else ctx.lineTo(px2, pz2); }
+        ctx.stroke(); ctx.setLineDash([]);
+        for (let k = 2; k <= 22; k += 4) {
+          const wzf = -3300 + k * 275, wxf = baseX + Math.sin(k * 0.55 + t * 0.7 + di) * 260 + wzf * f0.tilt * 0.28, px2 = wx(wxf), pz2 = wz(wzf);
+          ctx.beginPath(); ctx.arc(px2, pz2, 5, 0, Math.PI, true); ctx.strokeStyle = 'rgba(' + colF + ',0.9)'; ctx.lineWidth = 2; ctx.stroke();
+          if (di === 0) { const rp = (t * 0.8 + k * 0.17) % 1; ctx.beginPath(); ctx.moveTo(px2 - 12, pz2 + 8 + rp * 12); ctx.lineTo(px2 - 17, pz2 + 16 + rp * 12); ctx.strokeStyle = 'rgba(160,220,255,' + (0.55 * (1 - rp)).toFixed(2) + ')'; ctx.lineWidth = 1.3; ctx.stroke(); }
+        }
+        ctx.restore();
+        const lx = wx(baseX), lz = wz(-3300) - 8;
+        UI.text(ctx, (di === 0 ? L('cm.frontCold') : L('cm.frontWarm')) + ' · ' + L(['fc.d0', 'fc.d1', 'fc.d2'][(selDayM + di) % 3]), U.clamp(lx, mx + 70, mx + mw - 70), U.clamp(lz, my + 16, my + mh - 70), FONT(700, 9), 'rgba(' + colF + ',0.96)', 'center');
+      }
+      const fdW = fcMap[selDayM], towardW = U.rad(fdW.dir + 180);
+      for (let k = 0; k < 6; k++) {
+        const wxp = -2800 + k * 1100, wzp = -1900 + (k % 2) * 3000, px2 = wx(wxp), pz2 = wz(wzp), dx = Math.sin(towardW) * 22, dz = -Math.cos(towardW) * 22;
+        ctx.strokeStyle = 'rgba(200,235,255,0.48)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(px2, pz2); ctx.lineTo(px2 + dx, pz2 + dz); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(px2 + dx, pz2 + dz); ctx.lineTo(px2 + dx - Math.sin(towardW) * 7 - Math.cos(towardW) * 4, pz2 + dz + Math.cos(towardW) * 7 - Math.sin(towardW) * 4); ctx.lineTo(px2 + dx - Math.sin(towardW) * 7 + Math.cos(towardW) * 4, pz2 + dz + Math.cos(towardW) * 7 + Math.sin(towardW) * 4); ctx.closePath(); ctx.fillStyle = 'rgba(200,235,255,0.48)'; ctx.fill();
+      }
+    }
     // storm cells (dashed amber/red rings)
     D.CONTRACTS.forEach(cc0 => { if (!cc0.storm) return; const sx = wx(cc0.storm.x), sz = wz(cc0.storm.z), sr = cc0.storm.r / 8700 * mw * 1.05; ctx.save(); ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(255,110,90,0.42)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sz, sr, 0, 6.2832); ctx.stroke(); ctx.restore(); });
     // route curves + nodes
@@ -589,6 +634,16 @@
       else UI.text(ctx, '×', nd.x, nd.y + 4.5, FONT(700, 12), 'rgba(160,170,195,0.7)', 'center');
     });
     ctx.restore();
+    UI.button(ctx, 'map:forecast', mx + mw - 146, my + 8, 136, 22, L('cm.forecastLayer') + ': ' + (g.mapForecast !== false ? L('cm.on') : L('cm.off')), { fs: 8.6, r: 5 });
+    if (AP.Mission.forecastFor) {
+      const fcm = AP.Mission.forecastFor((g.daily && g.daily.date) || AP.Mission.todayStr(), sel), sdm = p.flightDay || 0;
+      for (let di = 0; di < 3; di++) {
+        const fd = fcm[di], bx = mx + mw - 146 + di * 45, by = my + 34, act = di === sdm;
+        UI.hot.push({ id: 'day:' + di, x: bx, y: by, w: 42, h: 20 });
+        UI.rrect(ctx, bx, by, 42, 20, 5); ctx.fillStyle = act ? 'rgba(22,86,96,0.88)' : fd.bonus ? 'rgba(74,48,12,0.74)' : 'rgba(10,16,40,0.78)'; ctx.fill(); ctx.strokeStyle = act ? C.teal : fd.bonus ? C.amberHi : 'rgba(255,255,255,0.12)'; ctx.lineWidth = act ? 1.4 : 1; ctx.stroke();
+        UI.text(ctx, L(['fc.d0', 'fc.d1', 'fc.d2'][di]).slice(0, 3), bx + 21, by + 13.5, FONT(700, 7.4), act ? C.cream : fd.bonus ? C.amberHi : C.dim, 'center');
+      }
+    }
     // --- harbour town reputation cards: six harbour towns with tier stars, rep bars, pay bonus and maintenance discount ---
     if (AP.Mission.townRepTier) {
       const cw = 128, cg = 6, cx0 = mx + 10, cy0 = my + mh - 62;
@@ -737,6 +792,7 @@
     // left: rank + grading breakdown + records
     UI.panel(ctx, 132, 110, 372, 486, { r: 12 });
     UI.text(ctx, L('ft.rank'), 154, 138, FONT(700, 11), C.teal, 'left');
+    UI.text(ctx, '✈ ' + (p.planeName || L('name.unnamed')) + ' · ' + (p.planeReg || 'AP-000') + (p.namingDone ? '  ✦' : ''), 154, 160, FONT(700, 9.4), p.namingDone ? C.amberHi : C.teal, 'left');
     UI.text(ctx, AP.D(cur.name), 154, 180, FONT(700, 30), C.amberHi, 'left');
     if ((p.prestige || 0) > 0 || (AP.Mission.canPrestige && AP.Mission.canPrestige(p))) {
       const canPrL = AP.Mission.canPrestige && AP.Mission.canPrestige(p), prNL = p.prestige || 0;
@@ -876,6 +932,62 @@
     UI.text(ctx, '✦ ' + L('pr.badgeMul', { n: next, m: mulNext.toFixed(2) }) + '   (' + L('pr.now') + ' ×' + mulNow.toFixed(2) + ')', x + 30, y + 240, FONT(700, 12.2), C.amberHi, 'left');
     UI.button(ctx, 'prestige:yes', x + 30, y + 268, 270, 42, L('pr.yes'), { kind: 'primary', fs: 13 });
     UI.button(ctx, 'prestige:cancel', x + 320, y + 268, 270, 42, L('pr.no'), { fs: 12 });
+  };
+
+  // Naming ceremony modal: curated names + registration tail, confirm with Y/click to paint the fuselage & earn the feat.
+  S.drawNamingModal = function (ctx, g) {
+    const p = g.profile, list = D.PLANE_NAMES, idx = ((g.namingIdx || 0) % list.length + list.length) % list.length, opt = list[idx];
+    ctx.fillStyle = 'rgba(2,4,12,0.74)'; ctx.fillRect(0, 0, 1280, 720);
+    const x = 330, y = 176, w = 620, h = 340;
+    UI.panel(ctx, x, y, w, h, { r: 16, tick: true, lw: 1.6, stroke: 'rgba(255,179,71,0.78)' });
+    UI.text(ctx, '✎ ' + L('name.title'), x + 30, y + 44, FONT(700, 24), C.amber, 'left');
+    UI.text(ctx, L('name.hint'), x + 30, y + 76, FONT(600, 11.2, 'b'), 'rgba(225,232,246,0.86)', 'left');
+    UI.rrect(ctx, x + 30, y + 96, w - 60, 92, 12); ctx.fillStyle = 'rgba(10,16,40,0.86)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.4)'; ctx.lineWidth = 1.2; ctx.stroke();
+    UI.text(ctx, '✈', x + 64, y + 152, FONT(700, 32), C.amberHi, 'center');
+    UI.text(ctx, AP.D(opt.name), x + 104, y + 138, FONT(700, 30), C.cream, 'left');
+    UI.rrect(ctx, x + 104, y + 152, 122, 26, 6); ctx.fillStyle = 'rgba(98,60,10,0.9)'; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = 1.3; ctx.stroke();
+    UI.text(ctx, opt.reg, x + 165, y + 169.5, FONT(700, 15), C.amberHi, 'center');
+    UI.text(ctx, 'REG ' + opt.reg + ' · ' + (p.namingDone ? L('name.current') : L('name.newBadge')), x + w - 48, y + 170, FONT(700, 9.4), C.teal, 'right');
+    UI.button(ctx, 'naming:prev', x + 30, y + 204, 170, 34, L('name.prev'), { fs: 11 });
+    UI.button(ctx, 'naming:next', x + 210, y + 204, 170, 34, L('name.next'), { fs: 11 });
+    UI.text(ctx, (idx + 1) + ' / ' + list.length, x + 480, y + 226, FONT(700, 11), C.dim, 'center');
+    UI.button(ctx, 'naming:yes', x + 30, y + 262, 300, 44, L('name.ceremony'), { kind: 'primary', fs: 13 });
+    UI.button(ctx, 'naming:cancel', x + 346, y + 262, 244, 44, L('name.cancel'), { fs: 12 });
+  };
+
+  // Pre-flight mail sorting minigame modal: timed 6-letter sort by town, click or keys 1–4, skippable.
+  S.drawSortModal = function (ctx, g) {
+    if (!g.sortOpen || !g.sortRound) return;
+    const r = g.sortRound, idx = g.sortIdx || 0, item = r[Math.min(idx, r.length - 1)], p = g.profile;
+    ctx.fillStyle = 'rgba(2,4,12,0.74)'; ctx.fillRect(0, 0, 1280, 720);
+    const x = 280, y = 148, w = 720, h = 430;
+    UI.panel(ctx, x, y, w, h, { r: 16, tick: true, lw: 1.6, stroke: 'rgba(255,179,71,0.78)' });
+    UI.emblem(ctx, x + 44, y + 38, 14);
+    UI.text(ctx, '✉ ' + L('sort.title'), x + 70, y + 44, FONT(700, 22), C.amber, 'left');
+    UI.text(ctx, L('sort.progress', { n: Math.min(idx + 1, r.length), t: r.length }), x + w - 30, y + 42, FONT(700, 12.5), C.teal, 'right');
+    UI.text(ctx, L('sort.time'), x + 30, y + 80, FONT(700, 10), C.dim, 'left');
+    UI.bar(ctx, x + 80, y + 72, w - 130, 9, (g.sortT || 0) / 14, (g.sortT || 0) < 4 ? C.red : C.teal);
+    UI.text(ctx, Math.max(0, g.sortT || 0).toFixed(1) + 's', x + w - 30, y + 81, FONT(700, 13, 'm'), (g.sortT || 0) < 4 ? C.red : C.cream, 'right');
+    // current letter card
+    UI.rrect(ctx, x + 30, y + 98, w - 60, 104, 12); ctx.fillStyle = 'rgba(12,18,46,0.9)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.45)'; ctx.lineWidth = 1.3; ctx.stroke();
+    UI.rrect(ctx, x + 48, y + 116, 76, 66, 6); ctx.fillStyle = 'rgba(255,243,220,0.94)'; ctx.fill(); ctx.strokeStyle = C.amber; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(90,60,30,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 50, y + 132); ctx.lineTo(x + 122, y + 132); ctx.moveTo(x + 50, y + 152); ctx.lineTo(x + 106, y + 152); ctx.stroke();
+    UI.text(ctx, '✉', x + 86, y + 160, FONT(700, 14), '#b3261e', 'center');
+    UI.text(ctx, L('sort.to'), x + 144, y + 126, FONT(700, 9.6), C.teal, 'left');
+    UI.text(ctx, item ? item.sender : '', x + 144, y + 144, FONT(700, 14.5), C.cream, 'left');
+    const tAp = item ? AP.Mission.apById(item.town) : null;
+    UI.text(ctx, '→ ' + (tAp ? AP.D(tAp.name) : ''), x + 144, y + 184, FONT(700, 25), C.amberHi, 'left');
+    UI.text(ctx, UI.ellipsis(ctx, item ? (AP.D(item.sender) + ' · ' + AP.D(tAp ? (tAp.town || tAp.name) : '')) : '', 250, FONT(600, 9.5, 'b')), x + w - 48, y + 146, FONT(600, 9.5, 'b'), C.dim, 'right');
+    // four destination buttons 2×2 with keycap hints
+    if (item) item.choices.forEach((tid, ci) => {
+      const ap = AP.Mission.apById(tid), bx = x + 30 + (ci % 2) * 335, by = y + 218 + Math.floor(ci / 2) * 58;
+      UI.button(ctx, 'sort:pick' + ci, bx, by, 325, 48, '', { r: 9 });
+      UI.keycap(ctx, bx + 14, by + 14, String(ci + 1), { h: 20 });
+      UI.text(ctx, AP.D(ap.name), bx + 52, by + 25, FONT(700, 15), C.cream, 'left');
+      UI.text(ctx, AP.D(ap.town || ap.name), bx + 52, by + 39, FONT(600, 9.2), C.dim, 'left');
+    });
+    UI.text(ctx, UI.ellipsis(ctx, L('sort.hint'), w - 170, FONT(600, 9.2, 'b')), x + 30, y + 382, FONT(600, 9.2, 'b'), 'rgba(195,208,234,0.86)', 'left');
+    UI.button(ctx, 'sort:skip', x + w - 148, y + 366, 118, 30, L('sort.skip'), { fs: 10 });
   };
 
   // ---------------- SETTINGS & ACCESSIBILITY (O key / title button) ----------------
@@ -1060,7 +1172,7 @@
     // ---- header ----
     UI.emblem(ctx, 42, 36, 18);
     UI.spaced(ctx, L('db.title'), 72, 33, FONT(700, 25), C.amber, 1.6, 'left');
-    const subTxt = L('db.sub') + '  ·  ' + AP.D(c.name) + (r.chapter ? '  ·  ' + L('ch.tag', { n: r.chapter.n, t: r.chapter.of, name: AP.D(D.CHAPTERS[r.chapter.idx].name) }) : '') + (r.diverted ? '  ·  ' + L('db.diverted') : '');
+    const subTxt = L('db.sub') + '  ·  ' + AP.D(c.name) + (r.chapter ? '  ·  ' + L('ch.tag', { n: r.chapter.n, t: r.chapter.of, name: AP.D(D.CHAPTERS[r.chapter.idx].name) }) : '') + (r.diverted ? '  ·  ' + L('db.diverted') : '') + (r.planeName ? '  ·  ' + r.planeName + ' · ' + (r.planeReg || 'AP-000') : '');
     UI.text(ctx, subTxt, 73, 52, FONT(700, 12), C.teal, 'left');
     const from = AP.Mission.apById(r.route.fromId), to = r.destAp || AP.Mission.apById(r.route.toId);
     UI.text(ctx, L('db.summary', { from: AP.D(from.name).toUpperCase(), to: AP.D(to.name).toUpperCase() }) + '  ·  RWY ' + to.rwyNum, 1256, 30, FONT(700, 14.5), C.cream, 'right');
