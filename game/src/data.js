@@ -441,6 +441,24 @@
   ];
   D.EPILOGUE = { en: 'EPILOGUE · The night mail flies on. Thirteen letters are home, five chapters are stamped in the logbook, and somewhere beyond the breakwater a new postman is learning the harbour lights. Your plane rests under the aurora with fresh chocks and a ribbon on the nose — until the next clear night.', zh: '尾声 · 夜航邮路仍在继续。十三封信已送达，五枚章节印章盖进日志，防波堤外的某个地方，新的邮差正学着辨认港口灯火。你的飞机停在极光下，轮挡崭新、机头系着红绸——直到下一个晴朗的夜晚。' };
 
+  // ---- Passengers: occasional named travellers on live routes (comfort meter, tips, dialogue) ----
+  D.PASSENGERS = [
+    { id: 'mara', name: { en: 'Mara Voss', zh: '玛拉·沃斯' }, role: { en: 'Schoolteacher', zh: '乡村教师' }, quote: { en: 'I have never seen the islands from above — is that Kestrel Cay already?', zh: '我从没从空中看过群岛——那就是红隼礁了吗？' } },
+    { id: 'ines', name: { en: 'Ines Calloway', zh: '伊内丝·卡洛薇' }, role: { en: 'Harbour violinist', zh: '港口小提琴手' }, quote: { en: 'I am playing at the Drift festival tonight. Smooth skies, please!', zh: '今晚我要在浮冰庆典上演出，请飞得平稳些！' } },
+    { id: 'ansel', name: { en: 'Ansel Reed', zh: '安塞尔·里德' }, role: { en: 'Retired ferry captain', zh: '退休渡轮船长' }, quote: { en: 'Forty years on the water and now I get to cross the coast by air. Not bad.', zh: '在水上跑了四十年，如今能坐飞机越过海岸，不错。' } },
+    { id: 'tobias', name: { en: 'Tobias Penn', zh: '托拜厄斯·佩恩' }, role: { en: 'Lighthouse inspector', zh: '灯塔督察' }, quote: { en: 'I inspect the lights along the north coast. Try to keep the wings level for my notes.', zh: '我要巡查北岸的灯塔，请尽量保持机身平稳，方便我记笔记。' } },
+    { id: 'priya', name: { en: 'Dr Priya Nair', zh: '普里娅·奈尔博士' }, role: { en: 'Aurora scientist', zh: '极光科学家' }, quote: { en: 'The Kp index is climbing tonight. If the aurora blooms, press K and take a photograph!', zh: '今晚 Kp 指数在升。极光绽放时按 K 拍张照片吧！' } },
+    { id: 'luca', name: { en: 'Luca Moretti', zh: '卢卡·莫雷蒂' }, role: { en: 'Festival pyrotechnician', zh: '庆典焰火师' }, quote: { en: 'The festival shells are already loaded at the harbour. Let us get there before the surge peaks!', zh: '港口的庆典烟花已经装好，我们赶在极光峰值前到吧！' } }
+  ];
+  D.PASSENGER_ROUTES = { 0: 'mara', 2: 'ines', 3: 'ansel', 5: 'tobias', 7: 'priya', 10: 'luca' };
+
+  // ---- Fuel management: three grades (price vs burn), tankering & reputation-based town fuel prices ----
+  D.FUEL_GRADES = [
+    { id: 'avgas', name: { en: 'Avgas 100LL', zh: '100LL 航空汽油' }, priceMul: 1.0, burnMul: 1.0, desc: { en: 'Standard mix. Baseline price and burn.', zh: '标准燃油，价格与油耗均为基准。' } },
+    { id: 'winter', name: { en: 'Winter Blend', zh: '冬季混合油' }, priceMul: 1.20, burnMul: 0.93, desc: { en: '+20% price, burns 7% leaner in cold air.', zh: '价格 +20%，冷空气中油耗降低 7%。' } },
+    { id: 'eco', name: { en: 'Coastal Eco-Fuel', zh: '海岸环保油' }, priceMul: 0.85, burnMul: 1.07, desc: { en: '15% cheaper, burns 7% richer.', zh: '便宜 15%，油耗高 7%。' } }
+  ];
+
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----
   D.STAGE = {
     flight: { x: 1520, z: 680, y: 140, hdg: 36, speed: 64, throttle: 0.6, fuel: 72, temp: 84, time: 168, roll: -0.06, pitch: 0.025 },

@@ -14,11 +14,45 @@
   MS.leagueDefault = function () { const pts = { you: 0 }; D.RIVALS.forEach(r => { pts[r.id] = 0; }); return { pts, rounds: 0, wins: 0, bestPos: 7, last: null }; };
   MS.townRepDefault = function () { const o = {}; D.AIRPORTS.forEach(a => { o[a.id] = 0; }); return o; };
   MS.speciesDefault = function () { const o = {}; (D.WILDLIFE || []).forEach(w => { o[w.id] = 0; }); return o; };
+  MS.passengerFor = function (idx) { const id = D.PASSENGER_ROUTES && D.PASSENGER_ROUTES[idx]; return id ? (D.PASSENGERS.filter(p => p.id === id)[0] || null) : null; };
+  MS.fuelGrade = function (p, id) { const want = id || (p && p.fuelGrade) || 'avgas'; return (D.FUEL_GRADES || []).filter(g => g.id === want)[0] || D.FUEL_GRADES[0]; };
+  MS.plannedFuel = function (p) { const base = (p && p.fuelLoad) || 100; return U.clamp(base + (p && p.tankering ? 15 : 0), 0, 100); };
+  MS.reserveFor = function (c) { return 10 + ((c && (c.storm || c.type === 'storm')) ? 4 : 0) + ((c && c.type === 'dawn') ? 4 : 0) + ((c && c.type === 'lighthouse') ? 2 : 0); };
+  MS.fuelPrice = function (p, apId, gradeId) { const g = MS.fuelGrade(p, gradeId), tier = MS.repTierForPoints((p && p.townRep && p.townRep[apId]) || 0); return Math.round(1.2 * g.priceMul * (1 - 0.05 * tier.index) * 100) / 100; };
+  MS.kpIndex = function (dateStr, idx) {
+    const ds = dateStr || MS.todayStr(), str = 'kp:' + ds + ':' + (idx || 0) + ':' + MS.seasonFor(ds).id; let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return 1 + (h % 9);
+  };
+  MS.auroraCounts = function (p) {
+    const c = { common: 0, rare: 0, epic: 0, legend: 0, total: 0 }; ((p && p.auroraAlbum) || []).forEach(s => { if (c[s.rarity] !== undefined) c[s.rarity]++; c.total++; }); return c;
+  };
+  MS.auroraPhoto = function (G) {
+    const M = G && G.mission, f = G && G.flight, p = G && G.profile;
+    if (!M || !f || !p || f.crashed) return { ok: false, reason: 'none' };
+    if (f.onGround || f.landed) return { ok: false, reason: 'ground' };
+    if ((M.auroraCool || 0) > 0) return { ok: false, reason: 'cooldown' };
+    M.auroraShots = M.auroraShots || []; if (M.auroraShots.length >= 3) return { ok: false, reason: 'full' };
+    const dateStr = (G.daily && G.daily.date) || MS.todayStr(), surge = M.staged ? Math.max(0.9, MS.surgeAt(M.time, G.contractIdx).lvl) : MS.surgeAt(M.time, G.contractIdx).lvl;
+    const ske = MS.skyEventAt ? MS.skyEventAt(M.time, G.contractIdx, G.contract && G.contract.par) : null, storm = f.inStorm || 0;
+    if (storm > 0.55) { MS.event(M, 'warn', 'ev.aurStorm', {}); return { ok: false, reason: 'storm' }; }
+    if (surge < 0.18 && !ske) { MS.event(M, 'info', 'ev.aurDark', {}); return { ok: false, reason: 'dark' }; }
+    const kp = MS.kpIndex(dateStr, G.contractIdx);
+    let score = surge * 0.55 + U.clamp((f.agl || 0) / 220, 0, 1) * 0.13 + (ske ? 0.15 : 0) + (kp / 9) * 0.17 - storm * 0.15;
+    score = Math.max(0, Math.min(1, score));
+    const rarity = score >= 0.85 ? 'legend' : score >= 0.66 ? 'epic' : score >= 0.44 ? 'rare' : 'common';
+    const shot = { rarity, kp, surge: Math.round(surge * 100), cid: G.contractIdx, t: Math.round(M.time || 0) };
+    M.auroraShots.push(shot); M.auroraCool = 4;
+    if (!p.auroraAlbum) p.auroraAlbum = []; p.auroraAlbum.push(shot); if (p.auroraAlbum.length > 30) p.auroraAlbum.shift();
+    MS.event(M, 'good', 'ev.aurPhoto', { r: AP.L('aur.' + rarity), k: kp }); MS.radio(G, 'radio.aurPhoto', { r: AP.L('aur.' + rarity) }); MS.morale(G, 3);
+    if (!M.staged && !G.noSave) MS.saveProfile(p);
+    return { ok: true, rarity, kp, score: Math.round(score * 100), album: p.auroraAlbum.length };
+  };
   MS.newProfile = function () {
     return {
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0, wear: 0,
       upgrades: { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 },
-      settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [],
+      settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [], fuelGrade: 'avgas', tankering: false, auroraAlbum: [],
       feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0, species: MS.speciesDefault(), grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, league: MS.leagueDefault(), townRep: MS.townRepDefault(), prestige: 0, cycleCrown: false, lang: 'en', sound: true
     };
   };
@@ -42,6 +76,7 @@
     if (p.league.rounds === undefined) p.league.rounds = 0; if (p.league.wins === undefined) p.league.wins = 0; if (!p.league.bestPos) p.league.bestPos = 7;
     if (!p.townRep || typeof p.townRep !== 'object') p.townRep = MS.townRepDefault();
     D.AIRPORTS.forEach(a => { if (p.townRep[a.id] === undefined) p.townRep[a.id] = 0; });
+    if (p.fuelGrade === undefined) p.fuelGrade = 'avgas'; if (p.tankering === undefined) p.tankering = false; if (!Array.isArray(p.auroraAlbum)) p.auroraAlbum = [];
     if (p.prestige === undefined) p.prestige = 0;
     if (p.cycleCrown === undefined) p.cycleCrown = false;
     if (p.prestige === 0 && (p.done || []).indexOf('aurora-crown') >= 0) p.cycleCrown = true; // legacy crowned saves can prestige once
@@ -498,9 +533,10 @@
     G.contractIdx = idx; G.contract = c;
     const route = MS.buildRoute(c, idx);
     MS.ensureUpgrades(G.profile); if (G.profile.settings) MS.ensureSettings(G.profile);
-    const fuelLoad = opts.fuelLoad !== undefined ? opts.fuelLoad : G.profile.fuelLoad;
+    const fuelLoad = opts.fuelLoad !== undefined ? opts.fuelLoad : MS.plannedFuel(G.profile);
     const damage = opts.damage !== undefined ? opts.damage : G.profile.damage;
     G.flight = F.create(from, c, G.profile.upgrades, fuelLoad, damage, G.profile.wear || 0);
+    const fgS = MS.fuelGrade(G.profile, G.profile.fuelGrade);
     G.flight.landingLight = true;
     const M = {
       idx: 0, items: route.items, route, time: 0, phase: 'route', landing: false, destAp: route.to,
@@ -534,10 +570,14 @@
     M.hotT = 0; M.coldT = 0; M.carbOnT = 0; M.peakEngineT = 46; M.skyAcc = {}; M.skySeen = {}; M.skyCount = 0; M.sky = null;
     M.spotted = {};
     M.atc = { step: 0, done: { taxi: false, takeoff: false, approach: false, landing: false }, approachIssued: false, landingIssued: false, pattern: false };
+    M.passenger = MS.passengerFor(idx); M.comfort = M.passenger ? 100 : null;
+    M.fuelGrade = fgS.id; M.burnMul = fgS.burnMul; M.tankered = opts.fuelLoad === undefined && !!G.profile.tankering; M.fuelPrice = MS.fuelPrice(G.profile, c.from, fgS.id); M.reservePct = MS.reserveFor(c);
+    M.auroraShots = []; M.auroraCool = 0; M.reserveWarned = false;
     G.radio = [];
     MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
     MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') });
     if (!opts.staged) { MS.radio(G, 'radio.rivalStart', {}); MS.radio(G, 'radio.atcTaxi', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') }); }
+    if (M.passenger && !opts.staged) MS.radio(G, 'radio.paxBoard', { n: AP.D(M.passenger.name), q: AP.D(M.passenger.quote) });
     MS.sample(M, G.flight, true);
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase';
     G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.rolloutDone = false; G.dropRequested = false;
@@ -566,7 +606,7 @@
     M.rival.pos = rivalPosAt(M.rival, 0);
     G.mission = M; G.radio = []; G.freeFlight = true; G.lesson = null;
     MS.radio(G, 'radio.free', {});
-    M.spotted = {}; M.atc = null;
+    M.spotted = {}; M.atc = null; M.passenger = null; M.comfort = null; M.reservePct = 12; M.fuelPrice = 1.2; M.burnMul = 1; M.tankered = false; M.auroraShots = []; M.auroraCool = 0; M.fuelGrade = 'avgas';
     G.navIdx = 0; M.navOnT = 0; M.turbMax = 0; M.cargoDef = null; G.morse = null; G.navNext = 1.0;
     M.stormT = 0; M.thermalT = 0; M.thermalCool = 0; M.inThermal = 0; M.thermalLift = 0; M.thermalDef = null;
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.dropRequested = false;
@@ -745,10 +785,21 @@
     if (M.cells) for (let ci = 0; ci < M.cells.length; ci++) { const cell = M.cells[ci], cp = MS.cellAt(cell, M.time), dc = Math.hypot(f.x - cp.x, f.z - cp.z), inf = (1 - U.smooth(cell.r * 0.52, cell.r * 1.04, dc)) * cell.intensity; if (inf > effBest) { effBest = inf; effStorm = { x: cp.x, z: cp.z, r: cell.r, intensity: cell.intensity }; } }
     M.effStorm = effStorm;
     const wl = MS.windLayer(f.agl);
-    F.update(f, inp, dt, { wind: { dir: c.wind.dir + wl.dirOff, kt: c.wind.kt * wMul * wl.mul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul, heavy: M.cargoDef && M.cargoDef.heavy ? 1 : 0 });
+    F.update(f, inp, dt, { wind: { dir: c.wind.dir + wl.dirOff, kt: c.wind.kt * wMul * wl.mul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul, heavy: M.cargoDef && M.cargoDef.heavy ? 1 : 0, burnMul: M.burnMul || 1 });
     M.windLayer = wl.id;
     updateRivalAndEmg(G, M, f, c, dt);
     // plane systems timers: hot/cold exposure and peak temperature feed the maintenance line & gauges
+    M.auroraCool = Math.max(0, (M.auroraCool || 0) - dt);
+    if (M.passenger && M.comfort !== null && !f.crashed) {
+      const rollAbs = Math.abs(f.roll || 0), turbP = f.turb || 0; let dC = 0;
+      if (turbP > 0.32) dC -= (turbP - 0.28) * 15 * dt;
+      if (rollAbs > 0.30) dC -= (rollAbs - 0.28) * 20 * dt;
+      if (dC === 0 && turbP < 0.15 && rollAbs < 0.16 && !f.onGround) dC += 0.5 * dt;
+      M.comfort = U.clamp(M.comfort + dC, 0, 100);
+      if (M.comfort < 65 && !M.flags.paxUneasy) { M.flags.paxUneasy = true; MS.radio(G, 'radio.paxUneasy', { n: AP.D(M.passenger.name) }); }
+      if (M.comfort < 35 && !M.flags.paxAlarm) { M.flags.paxAlarm = true; MS.radio(G, 'radio.paxAlarm', { n: AP.D(M.passenger.name) }); }
+    }
+    if (!f.crashed && !f.landed && M.reservePct && f.fuel <= M.reservePct && !M.flags.reserveWarn) { M.flags.reserveWarn = true; if (!M.free) { MS.event(M, 'warn', 'ev.reserve', { p: Math.round(f.fuel), r: M.reservePct }); MS.radio(G, 'radio.wrenReserve', {}); } }
     M.peakEngineT = Math.max(M.peakEngineT || 0, f.engineTemp || 0);
     if (f.engineTemp > 104) M.hotT = (M.hotT || 0) + dt;
     if (f.engineTemp < 52 && !f.carbHeat) M.coldT = (M.coldT || 0) + dt;
@@ -851,7 +902,7 @@
     if (e.cold) { MS.event(M, 'warn', 'ev.cold'); if (!M.flags.coldWarn) { M.flags.coldWarn = true; MS.radio(G, 'radio.wrenCold', {}); MS.morale(G, -1); } G.toast('warn'); e.cold = false; }
     if (e.oilLow) { MS.event(M, 'warn', 'ev.oilLow'); if (!M.flags.oilWarn) { M.flags.oilWarn = true; MS.radio(G, 'radio.wrenOil', {}); MS.morale(G, -2); } G.toast('warn'); e.oilLow = false; }
     if (e.flameout) { MS.event(M, 'bad', 'ev.fuelOut'); G.toast('warn'); e.flameout = false; }
-    if (e.bingo) { const near = MS.nearestSite(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); MS.radio(G, 'radio.bingo', { ap: AP.D(near.name) }); MS.radio(G, 'radio.wrenLowFuel', {}); MS.morale(G, -3); G.toast('warn'); e.bingo = false; }
+    if (e.bingo) { const near = MS.nearestSite(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); MS.radio(G, 'radio.bingo', { ap: AP.D(near.name) }); MS.radio(G, 'radio.wrenLowFuel', {}); MS.radio(G, 'radio.wrenBingo', {}); MS.morale(G, -3); G.toast('warn'); e.bingo = false; }
     if (e.shed) {
       M.flags.iceShed = true; MS.event(M, 'good', 'ev.iceShed', { p: Math.round(f.ice * 100) }); G.toast('ok'); e.shed = false; MS.radio(G, 'radio.wrenIced', {}); MS.morale(G, 6); grantLive(G, 'ice_pilot');
     }
@@ -890,6 +941,12 @@
       }
       if (ap && ap.id !== M.destAp.id) M.landedOther = true;
       if (td && td.grade === 'A+' && ap && !td.iceStrip && !M.staged) G.ceremony = { apId: ap.id, t: M.time };
+      if (M.passenger && M.comfort !== null) {
+        const sgP = td ? td.grade : 'F'; let pen = sgP === 'A+' || sgP === 'A' ? 0 : sgP === 'B' ? 6 : sgP === 'C' ? 14 : sgP === 'D' ? 24 : 34;
+        if (td && td.sink > 2.2) pen += 8; if (td && td.rough) pen += 10; if (td && td.iceStrip) pen += 8;
+        M.comfort = U.clamp(M.comfort - pen, 0, 100);
+        MS.radio(G, M.comfort >= 70 ? 'radio.paxGood' : M.comfort >= 40 ? 'radio.paxOk' : 'radio.paxRough', { n: AP.D(M.passenger.name) });
+      }
       if (td && td.iceStrip && ap) {
         const rescue = MS.rescueEligible(G, M, f, c);
         M.flags.iceLanded = true; M.flags.rescueLanding = rescue;
@@ -1009,7 +1066,7 @@
     const leagueDate = (G.daily && G.daily.idx === G.contractIdx) ? G.daily.date : MS.todayStr();
     const league = MS.leagueRace(G, c, G.contractIdx, landed && !crashed ? M.time : c.par * 4, leagueDate);
     const seasonF = MS.seasonFor(leagueDate), activeFest = MS.activeFestival(leagueDate);
-    let maintOut = 0;
+    let maintOut = 0, paxTipOut = 0, paxPctOut = 0;
     const destApRep = M.destAp || MS.apById(c.to);
     let destTown = destApRep ? destApRep.id : c.to; if (!D.AIRPORTS.some(a => a.id === destTown)) destTown = c.to;
     const destApTown = D.AIRPORTS.filter(a => a.id === destTown)[0] || MS.apById(c.to);
@@ -1057,7 +1114,9 @@
       if (skyN0 > 0) lines.push({ key: 'pay.sky', amt: Math.round(base * 0.02 * skyN0), args: { n: skyN0 } });
       if (activeFest && activeFest.contractIdx === G.contractIdx) lines.push({ key: 'pay.festBonus', amt: Math.round(base * activeFest.bonusPct / 100), args: { f: AP.D(activeFest.name), p: activeFest.bonusPct } });
       if (M.side && M.side.done) lines.push({ key: 'pay.distress', amt: Math.round(base * 0.10), args: { ap: AP.D(M.side.site.name), d: Math.round(M.side.dropDist || 0) } });
-      lines.push({ key: 'pay.fuel', amt: -(Math.round(f.fuelUsed * 1.2) + 10) });
+      if (M.passenger) { const cf = U.clamp(M.comfort === null || M.comfort === undefined ? 100 : M.comfort, 0, 100); paxPctOut = cf >= 85 ? 6 : cf >= 60 ? 4 : cf >= 35 ? 2 : 0; paxTipOut = Math.round(base * paxPctOut / 100); if (paxTipOut > 0) lines.push({ key: 'pay.paxTip', amt: paxTipOut, args: { n: AP.D(M.passenger.name), p: paxPctOut } }); }
+      const aurN = Math.min(3, (M.auroraShots || []).length); if (aurN > 0) lines.push({ key: 'pay.auroraPhoto', amt: Math.round(base * 0.02 * aurN), args: { n: aurN } });
+      lines.push({ key: 'pay.fuel', amt: -(Math.round(f.fuelUsed * (M.fuelPrice || 1.2)) + 10 + (M.tankered ? 4 : 0)) });
       const hotS = Math.round(M.hotT || 0), coldS = Math.round(M.coldT || 0), peakT = Math.round(M.peakEngineT || f.engineTemp || 0);
       const maintAmt0 = 6 + Math.min(24, Math.round(hotS * 1.4 + coldS * 0.5 + Math.max(0, (M.peakEngineT || 0) - 94) * 0.3));
       const maintAmt = Math.max(3, Math.round(maintAmt0 * (1 - repTierNew.def.maintDisc / 100))); // town reputation discount on maintenance
@@ -1193,6 +1252,9 @@
       seasonId: seasonF.id, festivalId: activeFest ? activeFest.id : null, side: M.side ? { done: !!M.side.done, siteId: M.side.site.id } : null,
       townId: destTown, townGain: repGain, townTotal: townAfter, townTier: repTierNew.index, townTierUp: repTierNew.index > repTierOld.index,
       skySeen: skySeenIds, skyCount: skyN0, replayHead: 0, prestige: p.prestige || 0, prestigeMul: pMul,
+      passenger: M.passenger ? { id: M.passenger.id, name: AP.D(M.passenger.name), comfort: Math.round(M.comfort === null || M.comfort === undefined ? 100 : M.comfort), tip: paxTipOut, pct: paxPctOut } : null,
+      fuelGrade: M.fuelGrade || 'avgas', fuelPrice: M.fuelPrice || 1.2, tankered: !!M.tankered, reservePct: M.reservePct || 12,
+      auroraPhotos: (M.auroraShots || []).slice(), auroraKp: MS.kpIndex(leagueDate, G.contractIdx),
       atc: { readbacks: atcDoneN, pattern: atcPattern }, spotted: wildIds, atcPattern: atcPattern,
       chapter: { idx: chInfo.idx, n: chInfo.idx + 1, of: D.CHAPTERS.length, complete: chNowDone, justCompleted: !chWasDone && chNowDone, first: chInfo.first, last: chInfo.last, finale: chInfo.last && chInfo.idx === D.CHAPTERS.length - 1, epilogue: chNowDone && chInfo.idx === D.CHAPTERS.length - 1 },
       maintCost: crashed ? 0 : maintOut, hotT: Math.round(M.hotT || 0), coldT: Math.round(M.coldT || 0), peakEngineT: Math.round(M.peakEngineT || 0), carbHeat: !!f.carbHeat,
@@ -1235,6 +1297,7 @@
     G.profile.townRep = { haven: 14, kestrel: 12, skarn: 4, lowmoor: 8, drift: 6, frost: 3 };
     G.profile.prestige = 1; G.profile.cycleCrown = false;
     G.profile.stats.species = { whale: 2, seals: 1, puffins: 3, reindeer: 0 };
+    G.profile.auroraAlbum = [{ rarity: 'rare', kp: 5, surge: 62, cid: 0, t: 120 }, { rarity: 'epic', kp: 7, surge: 88, cid: 1, t: 180 }, { rarity: 'legend', kp: 9, surge: 100, cid: 2, t: 210 }];
     const f = G.flight, ap = MS.apById('haven');
     const u = -ap.len * 0.23;
     f.x = ap.x + ap.dirx * u; f.z = ap.z + ap.dirz * u; f.y = ap.elev + AP.PLANE_H; f.yaw = U.rad(ap.hdg);
@@ -1253,7 +1316,8 @@
     baseWind(f, c.wind); f.gustKt = 13; M.gustPeak = 13; // show the live gust readout on the HUD wind chip
     M.time = st.time; M.idx = 1; M.phase = 'route'; M.landing = false; M.ringsHit = 1; M.samples = []; M.intro = 0; M.dropPod = null; M.towerAnnounced = false;
     M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
-    G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.festival', args: {}, t: 150 }, { key: 'radio.wrenFestival', args: {}, t: 152 }];
+    const paxStage = MS.passengerFor(0);
+    G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.paxBoard', args: { n: AP.D(paxStage.name), q: AP.D(paxStage.quote) }, t: 150 }, { key: 'radio.wrenFestival', args: {}, t: 152 }];
     M.morale = 86; M.streak = 4; M.bestStreak = 4; M.streakPts = 1;
     G.navIdx = 1; M.navOnT = 1.4; M.navIdentPulse = st.time; G.morse = null; G.navNext = 99; // VOR tuned to destination Kestrel, on localiser
     M.inThermal = 0.82; M.thermalT = 5.4; M.thermalLift = 2.3; M.thermalDef = D.THERMALS[0]; M.stormT = 3; M.windLayer = MS.windLayer(f.agl).id; // thermal soaring + ridge layer for the HUD
@@ -1261,6 +1325,7 @@
     M.sky = 'meteor'; M.skySeen = { meteor: true }; M.skyCount = 1; M.skyAcc = { meteor: 6.2 }; // staged on the meteor-shower window (t=168 s) for HUD chip + renderer
     M.atc = { step: 2, done: { taxi: true, takeoff: true, approach: false, landing: false }, approachIssued: true, landingIssued: false, pattern: false }; // airborne: approach clearance awaiting Y readback
     M.spotted = { whale: true, puffins: true };
+    M.comfort = 94; M.reservePct = 14; M.tankered = false; M.fuelPrice = 1.14; M.fuelGrade = 'avgas'; M.auroraShots = [];
     M.surgeGates = 1; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 2; // staged at t=168 s on the surge crest: harbour festival under way
     if (M.cellState) { M.cellState.threads = 1; M.cellState.inCell = false; }
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
@@ -1287,7 +1352,7 @@
     G.radio = [{ key: 'radio.course', args: { ap: AP.D(dst.name) }, t: 104 }, { key: 'radio.tower', args: { ap: AP.D(dst.name), rwy: dst.rwyNum }, t: 210 }, { key: 'radio.wrenClear', args: {}, t: 212 }];
     M.morale = 78; M.streak = 3; M.bestStreak = 3; M.streakPts = 0.5; M.navOnT = 2.4; M.cargoDef = MS.cargoOf(c);
     M.atc = { step: 3, done: { taxi: true, takeoff: true, approach: true, landing: false }, approachIssued: true, landingIssued: true, pattern: false }; // landing clearance awaiting Y readback
-    M.spotted = { seals: true };
+    M.spotted = { seals: true }; M.comfort = 82; M.reservePct = 14; M.tankered = false; M.fuelPrice = 1.14; M.fuelGrade = 'avgas'; M.auroraShots = [];
     G.navIdx = 1; M.navIdentPulse = st.time; G.morse = null; G.navNext = 99;
     M.surgeGates = 3; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 1; // staged at t=252 s, also inside the surge crest
     if (M.rival) { M.rival.pos = rivalPosAt(M.rival, M.time); M.rival.rivalArc = U.clamp(M.time / M.rival.time, 0, 1) * M.rival.total; M.rival.planeArc = M.rival.total * 0.93; M.rival.gapSec = 1.4; }
@@ -1381,6 +1446,7 @@
       townId: 'kestrel', townGain: 3, townTotal: 12, townTier: 2, townTierUp: false, skySeen: [], skyCount: 0,
       prestige: 1, prestigeMul: 1.15, atc: { readbacks: 4, pattern: true }, atcPattern: true, spotted: ['whale', 'puffins'],
       chapter: { idx: 0, n: 1, of: D.CHAPTERS.length, complete: false, justCompleted: false, first: true, last: false, finale: false, epilogue: false },
+      passenger: null, fuelGrade: 'avgas', fuelPrice: 1.2, tankered: false, reservePct: 14, auroraPhotos: [], auroraKp: MS.kpIndex(MS.todayStr(), 0),
       pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) {

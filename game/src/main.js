@@ -176,6 +176,8 @@
     else if (id === 'fuel-') adjustFuel(-10);
     else if (id === 'fuel+') adjustFuel(10);
     else if (id === 'repair') repairPlane();
+    else if (id === 'fuelgrade') { const gs = D.FUEL_GRADES, i = gs.findIndex(g => g.id === (G.profile.fuelGrade || 'avgas')); G.profile.fuelGrade = gs[(Math.max(0, i) + 1) % gs.length].id; if (!G.noSave) AP.Mission.saveProfile(G.profile); AP.Audio.blip('click'); }
+    else if (id === 'tankering') { G.profile.tankering = !G.profile.tankering; if (!G.noSave) AP.Mission.saveProfile(G.profile); AP.Audio.blip('click'); }
     else if (id === 'resume') { if (G.state === 'paused') { G.state = 'flight'; G.photo = false; } }
     else if (id === 'restart') { G.photo = false; startContract(G.contractIdx); }
     else if (id === 'abort') { G.photo = false; gotoTitle(); }
@@ -198,7 +200,7 @@
   };
 
   // ---------------- Input ----------------
-  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyJ', 'KeyY', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
+  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyJ', 'KeyY', 'KeyK', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
   function logical(e) { return [(e.clientX - G.ox) / G.scale, (e.clientY - G.oy) / G.scale]; }
   function onKeyDown(code, repeat) {
     if (repeat) return;
@@ -206,6 +208,11 @@
     if (G.prestigeConfirm) {
       if (code === 'KeyY') doPrestige();
       else if (code === 'KeyP' || code === 'Escape' || code === 'Enter') { G.prestigeConfirm = false; AP.Audio.blip('click'); }
+      return;
+    }
+    if (code === 'KeyK') {
+      // K photographs the aurora in flight / paused (rarity logged to the album, bonus at debrief).
+      if ((G.state === 'flight' || G.state === 'paused') && G.flight && G.mission) { const res = AP.Mission.auroraPhoto(G); AP.Audio.blip(res.ok ? 'ring' : 'warn', res.ok ? 3 : undefined); }
       return;
     }
     if (code === 'KeyY') {
@@ -582,7 +589,7 @@
   // ---------------- Staged screenshot scenes ----------------
   function stageShot(kind) {
     G.shotStaged = true; G.fxOverride = null; G.stageKind = kind;
-    if (G.profile && (kind === 'title' || kind === 'flight' || kind === 'landing' || kind === 'cockpit')) { G.profile.livery = 'festival_gold'; if (G.profile.feats.indexOf('festival_ring') < 0) G.profile.feats.push('festival_ring'); }
+    if (G.profile && (kind === 'title' || kind === 'flight' || kind === 'landing' || kind === 'cockpit')) { G.profile.livery = 'festival_gold'; if (G.profile.feats.indexOf('festival_ring') < 0) G.profile.feats.push('festival_ring'); G.profile.auroraAlbum = [{ rarity: 'rare', kp: 5, surge: 62, cid: 0, t: 120 }, { rarity: 'epic', kp: 7, surge: 88, cid: 1, t: 180 }, { rarity: 'legend', kp: 9, surge: 100, cid: 2, t: 210 }]; }
     if (kind === 'title') {
       AP.Mission.stageTitle(G); G.state = 'title'; G.profile.selected = 0;
       G.camRig = null; updateCamera(0);

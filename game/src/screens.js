@@ -117,6 +117,8 @@
     UI.panel(ctx, px, py, pw2, ph, { r: 14, tick: true, lw: 1.4 });
     UI.text(ctx, L('board'), px + 22, py + 34, FONT(700, 24), C.amber, 'left');
     UI.text(ctx, L('contractN', { n: String(sel + 1).padStart(2, '0'), t: n }), px + pw2 - 22, py + 32, FONT(700, 13), C.teal, 'right');
+    const kpSel = AP.Mission.kpIndex ? AP.Mission.kpIndex((g.daily && g.daily.date) || AP.Mission.todayStr(), sel) : 3;
+    UI.text(ctx, 'Kp ' + kpSel + (kpSel >= 6 ? ' ▲' : ''), px + pw2 - 146, py + 32, FONT(700, 12), kpSel >= 6 ? C.amberHi : C.teal, 'right');
     ctx.fillStyle = 'rgba(255,179,71,0.32)'; ctx.fillRect(px + 18, py + 44, pw2 - 36, 1);
     const unlocked = AP.Mission.unlocked(p, sel), done = AP.Mission.contractDone(p, c), cc = contractChipLine(ctx, c, sel, g);
     // chips row
@@ -245,16 +247,21 @@
     UI.button(ctx, 'fuel+', fx + fw - 66, fy + 94, 46, 32, '+', { fs: 20, disabled: p.fuelLoad >= 100 });
     UI.text(ctx, L('hg.cap') + ': ' + Math.round(100 * (1 + 0.12 * T_('tanks'))) + '%', fx + fw / 2, fy + 110, FONT(700, 12.5), C.cream, 'center');
     UI.text(ctx, (AP.lang === 'zh' ? '当前装载 ' : 'Loaded ') + Math.round(p.fuelLoad * (1 + 0.12 * T_('tanks'))) + ' u   ·   ' + (AP.lang === 'zh' ? '油少爬升更轻快' : 'less fuel climbs brisker'), fx + fw / 2, fy + 124, FONT(600, 11), C.dim, 'center');
-    ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fillRect(fx + 16, fy + 136, fw - 32, 1);
-    // route estimate
-    const capMul = 1 + 0.12 * T_('tanks'), burnEst = 6.2 + meta.distNM * 4.6, capF = capMul, burnPct = Math.min(p.fuelLoad, burnEst / capF), arr = p.fuelLoad - burnPct;
-    const rowsF = [[L('hg.selected'), AP.D(c.name) + ' · ' + L('type.' + c.type)], [L('hg.routeDist'), meta.distNM.toFixed(1) + ' ' + L('nm')], [L('hg.estBurn'), '≈ ' + Math.round(burnPct) + '%'], [L('hg.margin'), '≈ ' + Math.round(arr) + '%']];
+    // fuel grade cycle + tankering toggle
+    const fgP = AP.Mission.fuelGrade ? AP.Mission.fuelGrade(p, p.fuelGrade) : { id: 'avgas', name: { en: 'Avgas 100LL', zh: '100LL 航空汽油' }, priceMul: 1, burnMul: 1 };
+    UI.button(ctx, 'fuelgrade', fx + 20, fy + 131, 218, 20, (AP.lang === 'zh' ? '燃油：' : 'Fuel: ') + AP.D(fgP.name) + ' ×' + fgP.priceMul.toFixed(2), { fs: 8.8, r: 5 });
+    UI.button(ctx, 'tankering', fx + 244, fy + 131, 208, 20, L('hg.tankering') + ': ' + (p.tankering ? L('hg.tankerOn') : L('hg.tankerOff')), { fs: 8.8, r: 5, active: !!p.tankering });
+    // route estimate with grade burn, tankering, reserve planning and reputation-based fuel price
+    const capMul = 1 + 0.12 * T_('tanks'), burnEst = (6.2 + meta.distNM * 4.6) * (fgP.burnMul || 1), plannedF = AP.Mission.plannedFuel ? AP.Mission.plannedFuel(p) : p.fuelLoad, burnPct = Math.min(plannedF, burnEst / capMul), arr = plannedF - burnPct;
+    const depApF = AP.Mission.apById(c.from), fuelPrice = AP.Mission.fuelPrice ? AP.Mission.fuelPrice(p, c.from, fgP.id) : 1.2, repTierF = AP.Mission.repTierForPoints ? AP.Mission.repTierForPoints((p.townRep && p.townRep[c.from]) || 0) : { index: 0 }, reservePct = AP.Mission.reserveFor ? AP.Mission.reserveFor(c) : 14;
+    const rowsF = [[L('hg.selected'), AP.D(c.name) + ' · ' + L('type.' + c.type)], [L('hg.routeDist'), meta.distNM.toFixed(1) + ' ' + L('nm') + ' · ' + L('hg.reserveShort', { r: reservePct + '%' })], [L('hg.estBurn'), '≈ ' + Math.round(burnPct) + '%' + (p.tankering ? '  (+15%)' : '')], [L('hg.margin'), '≈ ' + Math.round(arr) + '%']];
     rowsF.forEach((r, i) => {
-      const yy = fy + 156 + i * 20;
-      UI.text(ctx, r[0], fx + 20, yy, FONT(700, 11.5), C.teal, 'left');
-      UI.text(ctx, r[1], fx + fw - 20, yy, FONT(700, 12.5), i === 3 && arr < 15 ? C.red : C.cream, 'right');
+      const yy = fy + 170 + i * 17;
+      UI.text(ctx, r[0], fx + 20, yy, FONT(700, 10.4), C.teal, 'left');
+      UI.text(ctx, r[1], fx + fw - 20, yy, FONT(700, 11.4), i === 3 && arr < reservePct ? C.red : C.cream, 'right');
     });
-    UI.wrap(ctx, L('hg.fuelNote'), fx + 20, fy + 242, fw - 40, FONT(600, 10.2, 'b'), 'rgba(190,202,228,0.8)', 12, 2);
+    UI.text(ctx, L('hg.fuelLine', { town: AP.D(depApF.town || depApF.name), p: fuelPrice.toFixed(2), d: repTierF.index * 5, r: reservePct }), fx + 20, fy + 238, FONT(700, 9.4), C.amberHi, 'left');
+    UI.text(ctx, UI.ellipsis(ctx, L('hg.fuelNote'), fw - 40, FONT(600, 8.8, 'b')), fx + 20, fy + 250, FONT(600, 8.8, 'b'), 'rgba(190,202,228,0.78)', 'left');
     // repair panel: airframe damage + accumulated wear share one combined repair bill
     const ry = 382;
     UI.panel(ctx, fx, ry, fw, 100, { r: 11 });
@@ -708,14 +715,23 @@
     ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(132, 96, 1016, 1);
     // story chapter completion stamps: five circular seals across the logbook header
     if (AP.Mission.chapterDone) {
-      const cx0 = 404, step = 76, cyS = 60, rS = 14, curCh = AP.Mission.currentChapterIdx(p);
+      const cx0 = 396, step = 72, cyS = 60, rS = 14, curCh = AP.Mission.currentChapterIdx(p);
       D.CHAPTERS.forEach((ch, i) => {
         const cx = cx0 + i * step, doneC = AP.Mission.chapterDone(p, i), curC = !doneC && i === curCh;
         ctx.beginPath(); ctx.arc(cx, cyS, rS, 0, 6.2832); ctx.fillStyle = doneC ? 'rgba(98,60,10,0.92)' : 'rgba(8,13,38,0.74)'; ctx.fill();
         ctx.strokeStyle = doneC ? C.amberHi : curC ? C.teal : 'rgba(160,175,205,0.42)'; ctx.lineWidth = doneC ? 2 : curC ? 1.7 : 1.1; ctx.stroke();
         if (doneC) { ctx.beginPath(); ctx.arc(cx, cyS, rS - 3.6, 0, 6.2832); ctx.strokeStyle = 'rgba(255,214,150,0.55)'; ctx.lineWidth = 1; ctx.stroke(); UI.text(ctx, '★', cx, cyS + 3.6, FONT(700, 11), C.amberHi, 'center'); }
         else UI.text(ctx, String(i + 1), cx, cyS + 3.8, FONT(700, 11), curC ? C.teal : C.dim, 'center');
-        UI.text(ctx, UI.ellipsis(ctx, AP.D(ch.short), 68, FONT(700, 6.4)), cx, cyS + 25, FONT(700, 6.4), doneC ? C.amberHi : curC ? C.teal : C.dim, 'center');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(ch.short), 66, FONT(700, 6.4)), cx, cyS + 25, FONT(700, 6.4), doneC ? C.amberHi : curC ? C.teal : C.dim, 'center');
+      });
+      // aurora album summary: rarity medallions with lifetime counts
+      const aurC = AP.Mission.auroraCounts ? AP.Mission.auroraCounts(p) : { common: 0, rare: 0, epic: 0, legend: 0, total: 0 };
+      UI.text(ctx, L('hud.albumFull'), 748, 56, FONT(700, 7.4), C.amber, 'left');
+      ['common', 'rare', 'epic', 'legend'].forEach((rk, ri) => {
+        const ax = 748 + (ri % 2) * 98, ay = 61 + Math.floor(ri / 2) * 15, rc = rk === 'legend' ? C.amberHi : rk === 'epic' ? '#c9a8ff' : rk === 'rare' ? C.teal : C.dim;
+        UI.rrect(ctx, ax, ay, 92, 13, 4); ctx.fillStyle = 'rgba(10,16,40,0.78)'; ctx.fill(); ctx.strokeStyle = rc; ctx.lineWidth = 0.9; ctx.stroke();
+        UI.text(ctx, L('aur.' + rk).slice(0, 5), ax + 5, ay + 9.6, FONT(700, 6.2), rc, 'left');
+        UI.text(ctx, '×' + (aurC[rk] || 0), ax + 87, ay + 9.6, FONT(700, 7, 'm'), C.cream, 'right');
       });
     }
     // left: rank + grading breakdown + records

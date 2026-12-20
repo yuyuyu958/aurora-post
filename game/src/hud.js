@@ -191,6 +191,9 @@
     if (M.rival && M.rivalOn !== false) HUD.raceBar(ctx, g, M, f);
     if (M.totalGates > 0 && !M.free && g.viewMode !== 'cockpit') HUD.streakBar(ctx, g, M);
     if (!M.free && g.viewMode !== 'cockpit') HUD.cargoChip(ctx, g, M, f);
+    const paxLanding = M.landing && !f.landed && !f.crashed;
+    if (g.viewMode !== 'cockpit' && !paxLanding && !M.free) { HUD.paxChip(ctx, g, M, f); }
+    if (g.viewMode !== 'cockpit' && !paxLanding) { HUD.auroraSciChip(ctx, g, M, f); }
     HUD.navPanel(ctx, g, M, f, hdg);
     // ---------- left: ALT tape + VS ----------
     UI.panel(ctx, 22, 136, 116, 250, { r: 9 });
@@ -240,6 +243,7 @@
       UI.text(ctx, r[0], 1150, y, AP.font(700, 10.5), C.teal, 'left'); UI.text(ctx, r[1], 1250, y, AP.font(700, 12.5), i === 1 && lowFuel ? C.red : C.cream, 'right');
       UI.bar(ctx, 1150, y + 5, 100, 7, r[2], r[3]);
     });
+    if (M.reservePct) { const rtx = 1150 + 100 * U.clamp(M.reservePct / 100, 0.02, 1); ctx.fillStyle = '#ffb347'; ctx.fillRect(rtx - 1, 443, 2, 10); ctx.fillRect(rtx - 3, 441, 6, 2); } // planned reserve marker on the fuel bar
     // carb heat + oil pressure chip (J toggles carb heat; carb heat keeps the engine warm and the oil pressure up)
     const lowOilP = (f.oilPress === undefined ? 62 : f.oilPress) < 42, coldEngP = f.engineTemp < 52 && !f.carbHeat;
     UI.text(ctx, L('hud.carb') + ' ' + (f.carbHeat ? L('hud.on') : L('hud.off')), 1150, 498, AP.font(700, 8.8), f.carbHeat ? C.amberHi : coldEngP ? '#9fe8ff' : C.dim, 'left');
@@ -535,6 +539,28 @@
     UI.rrect(ctx, x + 10, y + 122, w - 20, 13, 5); ctx.fillStyle = onCorridor ? 'rgba(16,70,74,0.75)' : 'rgba(8,16,38,0.75)'; ctx.fill();
     UI.text(ctx, stTxt, x + 14, y + 131.5, AP.font(700, 8.8), stCol, 'left');
     UI.text(ctx, L('hud.navTo') + ' ' + b.letter, x + w - 14, y + 131.5, AP.font(700, 8.8), C.dim, 'right');
+  };
+
+  // Passenger seat chip: named traveller + live comfort meter (turbulence, bank and landing affect it).
+  HUD.paxChip = function (ctx, g, M, f) {
+    if (!M.passenger || M.comfort === null || M.comfort === undefined) return;
+    const x = 148, y = 140, w = 310, h = 24, cf = U.clamp(M.comfort, 0, 100), col = cf >= 70 ? C.teal : cf >= 40 ? C.amberHi : C.red;
+    UI.panel(ctx, x, y, w, h, { r: 8, lw: 1.1, stroke: cf < 40 ? 'rgba(255,91,91,0.6)' : cf >= 70 ? 'rgba(77,240,207,0.34)' : 'rgba(255,179,71,0.5)' });
+    UI.text(ctx, '● ' + L('hud.pax') + ' · ' + UI.ellipsis(ctx, AP.D(M.passenger.name), 112, AP.font(700, 8.8)), x + 9, y + 16.2, AP.font(700, 8.8), C.cream, 'left');
+    UI.bar(ctx, x + 152, y + 9, 60, 6, cf / 100, col, 'rgba(255,255,255,0.10)');
+    UI.text(ctx, L('hud.comfort') + ' ' + Math.round(cf) + '%', x + w - 9, y + 16.2, AP.font(700, 8.2), col, 'right');
+  };
+
+  // Aurora science chip: Kp forecast, live surge % and the K photograph / album counter.
+  HUD.auroraSciChip = function (ctx, g, M, f) {
+    const dateStr = (g.daily && g.daily.date) ? g.daily.date : AP.Mission.todayStr();
+    const kp = AP.Mission.kpIndex ? AP.Mission.kpIndex(dateStr, g.contractIdx) : 3;
+    const surge = M.staged ? 1 : (AP.Mission.surgeAt ? AP.Mission.surgeAt(M.time, g.contractIdx).lvl : 0);
+    const albumN = (g.profile && g.profile.auroraAlbum) ? g.profile.auroraAlbum.length : 0;
+    const x = 148, y = 168, w = 310, h = 24, hot = kp >= 6 || surge > 0.55;
+    UI.panel(ctx, x, y, w, h, { r: 8, lw: 1.1, stroke: hot ? 'rgba(190,150,255,0.6)' : 'rgba(160,175,215,0.3)' });
+    UI.text(ctx, '✦ AURORA SCI · Kp ' + kp + ' · ' + Math.round(surge * 100) + '%', x + 9, y + 16.2, AP.font(700, 9.2), hot ? '#e6d6ff' : C.cream, 'left');
+    UI.text(ctx, L('hud.photoK') + ' · ' + L('hud.album') + ' ' + albumN, x + w - 9, y + 16.2, AP.font(700, 8.6), hot ? '#d6b8ff' : C.dim, 'right');
   };
 
   // Thermal/soaring chip (above the co-pilot radio card): live lift when riding a thermal column and the soaring bonus timer.

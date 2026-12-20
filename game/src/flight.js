@@ -174,7 +174,7 @@
     }
     const burning = state.fuel > 0 && !env.free; // free-flight sandbox: no fuel burn, bingo or overheat damage
     if (burning) {
-      const burn = (0.024 + 0.17 * Math.pow(state.throttle, 1.4)) / state.capacity * dt * (1 + 0.10 * (env.heavy || 0)); // heavy freight burns 10% more
+      const burn = (0.024 + 0.17 * Math.pow(state.throttle, 1.4)) / state.capacity * dt * (1 + 0.10 * (env.heavy || 0)) * (env.burnMul || 1); // heavy freight +10%, fuel grade burn factor
       const used = Math.min(state.fuel, burn);
       state.fuel -= used; state.fuelUsed += used;
     }
