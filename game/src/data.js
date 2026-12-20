@@ -413,6 +413,14 @@
     { id: 'sats', frac: 0.74, bonusPct: 2, name: { en: 'Satellite Train', zh: '卫星列车' }, radio: 'radio.skySats' }
   ];
 
+  // ---- Wildlife & sea life: animated creatures with spotting ranges + altitude bands, sightings logged in logbook checklist ----
+  D.WILDLIFE = [
+    { id: 'whale', name: { en: 'Breaching Whale', zh: '跃身鲸鱼' }, r: 190, maxAgl: 200, sites: [{ x: 1746, z: -21 }, { x: 3420, z: 3720 }, { x: -700, z: 2300 }] },
+    { id: 'seals', name: { en: 'Seal Colony', zh: '海豹群' }, r: 170, maxAgl: 150, sites: [{ x: 2036, z: 890 }, { x: 660, z: 3310 }, { x: -2360, z: 3400 }] },
+    { id: 'puffins', name: { en: 'Puffin Flock', zh: '海鹦群' }, r: 165, maxAgl: 260, sites: [{ x: 1650, z: 270 }, { x: 2700, z: 160 }, { x: 4380, z: 960 }] },
+    { id: 'reindeer', name: { en: 'Reindeer on Ice', zh: '冰上驯鹿' }, r: 170, maxAgl: 190, sites: [{ x: -2860, z: 2960 }, { x: 3260, z: 2680 }, { x: 250, z: -820 }] }
+  ];
+
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----
   D.STAGE = {
     flight: { x: 1520, z: 680, y: 140, hdg: 36, speed: 64, throttle: 0.6, fuel: 72, temp: 84, time: 168, roll: -0.06, pitch: 0.025 },

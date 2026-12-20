@@ -1025,6 +1025,51 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         for (let j = 0; j < 4; j++) sp('soft', p.x + (j - 1.5) * 1.6, gy + 1.6 + k * 3.2, p.z + ((j % 2) ? 1 : -1) * 1.2, 3.2 + k * 5.5, 0.92, 0.94, 1.0, (1 - k) * 0.42, 0);
       }
     }
+    // ---- wildlife & sea life: breaching whales, seal colonies, puffin flocks, reindeer on ice (cheap animated sprites) ----
+    (D.WILDLIFE || []).forEach((w, wi) => {
+      w.sites.forEach((site, si) => {
+        const ddx = site.x - eye[0], ddz = site.z - eye[2];
+        if (ddx * ddx + ddz * ddz > 4600 * 4600) return;
+        const gy = Math.max(0, AP.Terrain.groundAt(site.x, site.z));
+        if (w.id === 'whale') {
+          const cyc = 5.8 + si * 0.9, p = (((t / cyc + si * 0.31 + wi * 0.17) % 1) + 1) % 1;
+          const br = 0.42 + 0.58 * Math.pow(Math.sin(p * Math.PI), 2), spoutH = 10 + br * 26;
+          // dark back rolling out of the sea + twin white spout plume + foam ring & spray
+          sp('disc', site.x, gy + 1.6 + br * 12, site.z, 18 + br * 10, 0.045, 0.075, 0.13, 0.92, 0);
+          sp('soft', site.x, gy + 6 + spoutH * 0.55, site.z, 20 + spoutH * 0.55, 0.84, 0.94, 1.0, 0.38 + 0.25 * br, 0);
+          sp('glow', site.x, gy + 4 + spoutH * 0.35, site.z, 13 + 8 * br, 0.88, 0.96, 1.0, 0.7, 0);
+          sp('soft', site.x - 5, gy + 5 + spoutH * 0.8, site.z + 2, 12 + spoutH * 0.28, 0.9, 0.96, 1.0, 0.3 + 0.25 * br, 0);
+          sp('soft', site.x + 5, gy + 5 + spoutH * 0.74, site.z - 2, 11 + spoutH * 0.24, 0.9, 0.96, 1.0, 0.28 + 0.24 * br, 0);
+          for (let k = 0; k < 8; k++) { const a = k * 0.785 + p * 1.4; sp('glow', site.x + Math.cos(a) * (13 + br * 8), gy + 1.2, site.z + Math.sin(a) * (10 + br * 6), 8 + 4 * br, 0.78, 0.92, 1.0, 0.55, 0); }
+        } else if (w.id === 'seals') {
+          for (let k = 0; k < 8; k++) {
+            const a = k * 0.785 + si, rr = 7 + (k % 4) * 5.5, sx = site.x + Math.cos(a) * rr, sz = site.z + Math.sin(a) * rr * 0.8, bob = Math.sin(t * 1.6 + k * 1.3) * 0.5;
+            const gl2 = Math.max(0, AP.Terrain.groundAt(sx, sz));
+            sp('disc', sx, gl2 + 1.0 + bob, sz, 5.6 + (k % 2), 0.07, 0.09, 0.11, 0.92, 0);
+            sp('glow', sx + 1.2, gl2 + 2.0 + bob, sz, 2.6, 0.5, 0.62, 0.68, 0.42 + 0.2 * Math.sin(t * 2.2 + k), 0);
+          }
+        } else if (w.id === 'puffins') {
+          for (let k = 0; k < 9; k++) {
+            const an = t * 0.75 + k * 0.698 + si * 1.3 + wi, rr = 18 + (k % 3) * 7;
+            const bx = site.x + Math.cos(an) * rr, bz = site.z + Math.sin(an) * rr * 0.82, by = gy + 36 + (k % 3) * 7 + Math.sin(t * 1.9 + k * 1.1) * 2.4;
+            const fx2 = -Math.sin(an), fz2 = Math.cos(an) * 0.82, fl = Math.sin(t * 7 + k) * 0.6;
+            sp('disc', bx, by, bz, 3.4, 0.035, 0.045, 0.075, 0.95, 0);
+            sp('glow', bx + fx2 * 1.6, by + 0.2 + fl, bz + fz2 * 1.6, 2.7, 0.95, 0.92, 0.82, 0.85, 0);
+            sp('glow', bx + fx2 * 2.4, by - 0.1, bz + fz2 * 2.4, 1.9, 1.0, 0.62, 0.22, 0.9, 0);
+            sp('glow', bx - fx2 * 1.1, by + 0.7, bz - fz2 * 1.1, 2.2, 0.86, 0.92, 1.0, 0.6, 0);
+          }
+        } else if (w.id === 'reindeer') {
+          for (let k = 0; k < 6; k++) {
+            const a = k * 1.047 + si * 0.7, rr = 8 + (k % 3) * 6, rx2 = site.x + Math.cos(a) * rr, rz2 = site.z + Math.sin(a) * rr * 0.8, rgl = Math.max(0, AP.Terrain.groundAt(rx2, rz2));
+            const graze = Math.sin(t * 1.2 + k * 1.4) * 0.4, hx = rx2 + Math.cos(a) * 3.2, hz = rz2 + Math.sin(a) * 3.2;
+            sp('soft', rx2, rgl + 3.4, rz2, 10.5, 0.46, 0.32, 0.21, 0.94, 0);
+            sp('mark', rx2 - 2, rgl + 1.2, rz2, 3.2, 0.24, 0.16, 0.11, 0.9, 0); sp('mark', rx2 + 2, rgl + 1.2, rz2, 3.2, 0.24, 0.16, 0.11, 0.9, 0);
+            sp('glow', hx, rgl + 5.4 - graze, hz, 4.2, 0.82, 0.74, 0.62, 0.88, 0);
+            sp('glow', hx, rgl + 8.4 - graze, hz, 1.8, 1.0, 0.86, 0.56, 0.72, 0);
+          }
+        }
+      });
+    });
     // ---- night sky events: meteor shower, aurora corona overhead, moonbow, satellite train ----
     if (scene.skyEvent && cam.fwd && cam.right && cam.up) {
       const Dd = 430, c0 = [eye[0] + cam.fwd[0] * Dd, eye[1] + cam.fwd[1] * Dd, eye[2] + cam.fwd[2] * Dd];

@@ -301,6 +301,7 @@
     if (M.side && M.side.active && !M.side.done && !f.crashed) HUD.sideMarker(ctx, g, M, f, hdg);
     const skeH = (AP.Mission.skyEventAt && g.contract && !(g.shotStaged && g.stageKind === 'landing') && !M.free && !M.lesson) ? AP.Mission.skyEventAt(M.time, g.contractIdx, g.contract.par) : null;
     if (skeH) HUD.skyChip(ctx, g, M, f, skeH);
+    if (M.atc) HUD.atcChip(ctx, g, M, f);
     // ---------- flight-school checklist, pass stamp & free-flight hint ----------
     if (g.lesson) HUD.lessonPanel(ctx, g, M, f);
     if (M.free && !M.bigMap) {
@@ -713,6 +714,22 @@
     UI.text(ctx, L('morale.label'), x + 12, y + 76, AP.font(700, 8.2), C.teal, 'left');
     UI.bar(ctx, x + 58, y + 70, w - 122, 6, mor / 100, mc, 'rgba(255,255,255,0.09)');
     UI.text(ctx, Math.round(mor) + '%', x + w - 10, y + 76, AP.font(700, 9.2, 'm'), mc, 'right');
+  };
+
+  // Tower ATC clearance chip: current clearance awaiting Y readback (taxi -> takeoff -> approach -> landing) or CLEARED 4/4.
+  HUD.atcChip = function (ctx, g, M, f) {
+    const A = M.atc, step = A.step; let txt, col, border;
+    if (step >= 4) {
+      txt = L('hud.atc') + ' · ' + L('atc.done') + ' · ' + (A.pattern ? '4/4' : '3/4'); col = A.pattern ? C.teal : C.amberHi; border = A.pattern ? 'rgba(77,240,207,0.6)' : 'rgba(255,179,71,0.45)';
+    } else {
+      const names = ['taxi', 'takeoff', 'approach', 'landing'], nm = L('atc.' + names[step]);
+      const waiting = (step === 2 && !A.approachIssued) || (step === 3 && !A.landingIssued);
+      txt = L('hud.atc') + ' · ' + nm + ' · ' + (waiting ? L('atc.standby') : L('atc.readback'));
+      col = waiting ? C.dim : C.amberHi; border = waiting ? 'rgba(255,255,255,0.16)' : 'rgba(255,179,71,0.62)';
+    }
+    const w = UI.tw(ctx, txt, AP.font(700, 9.8)) + 24, x = 640 - w / 2, y = 110;
+    UI.rrect(ctx, x, y, w, 26, 8); ctx.fillStyle = 'rgba(6,12,30,0.86)'; ctx.fill(); ctx.strokeStyle = border; ctx.lineWidth = 1.1; ctx.stroke();
+    UI.text(ctx, txt, 640, y + 17.4, AP.font(700, 9.8), col, 'center');
   };
 
   // Timed night sky event chip: event name, seconds remaining and witness bonus.

@@ -13,12 +13,13 @@
   // ---------------- Profile ----------------
   MS.leagueDefault = function () { const pts = { you: 0 }; D.RIVALS.forEach(r => { pts[r.id] = 0; }); return { pts, rounds: 0, wins: 0, bestPos: 7, last: null }; };
   MS.townRepDefault = function () { const o = {}; D.AIRPORTS.forEach(a => { o[a.id] = 0; }); return o; };
+  MS.speciesDefault = function () { const o = {}; (D.WILDLIFE || []).forEach(w => { o[w.id] = 0; }); return o; };
   MS.newProfile = function () {
     return {
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0, wear: 0,
       upgrades: { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 },
       settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [],
-      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0, grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, league: MS.leagueDefault(), townRep: MS.townRepDefault(), lang: 'en', sound: true
+      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0, species: MS.speciesDefault(), grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, league: MS.leagueDefault(), townRep: MS.townRepDefault(), prestige: 0, cycleCrown: false, lang: 'en', sound: true
     };
   };
   // Upgrade tiers: accept legacy booleans (true -> tier 1) and clamp to 0..3.
@@ -41,9 +42,14 @@
     if (p.league.rounds === undefined) p.league.rounds = 0; if (p.league.wins === undefined) p.league.wins = 0; if (!p.league.bestPos) p.league.bestPos = 7;
     if (!p.townRep || typeof p.townRep !== 'object') p.townRep = MS.townRepDefault();
     D.AIRPORTS.forEach(a => { if (p.townRep[a.id] === undefined) p.townRep[a.id] = 0; });
+    if (p.prestige === undefined) p.prestige = 0;
+    if (p.cycleCrown === undefined) p.cycleCrown = false;
+    if (p.prestige === 0 && (p.done || []).indexOf('aurora-crown') >= 0) p.cycleCrown = true; // legacy crowned saves can prestige once
     if (!Array.isArray(p.liveries)) p.liveries = [];
     if (!p.stats) p.stats = {};
     const st = p.stats, defs = { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0 };
+    if (!st.species) st.species = MS.speciesDefault();
+    (D.WILDLIFE || []).forEach(w => { if (st.species[w.id] === undefined) st.species[w.id] = 0; });
     for (const k in defs) if (st[k] === undefined) st[k] = defs[k];
     if (!st.grades) st.grades = { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 };
     else ['A+', 'A', 'B', 'C', 'D', 'F'].forEach(g => { if (st.grades[g] === undefined) st.grades[g] = 0; });
@@ -194,6 +200,66 @@
     }
     return null;
   };
+  // New Game Plus / prestige: available after clearing Aurora Crown in the current cycle; resets credits & upgrades, keeps all records.
+  MS.prestigeMul = function (p) { return 1 + 0.15 * Math.max(0, Math.min(10, (p && p.prestige) || 0)); };
+  MS.canPrestige = function (p) { return !!(p && p.cycleCrown === true); };
+  MS.prestige = function (G) {
+    const p = G && G.profile; if (!p) return { ok: false, reason: 'none' };
+    MS.ensureSettings(p);
+    if (!MS.canPrestige(p)) return { ok: false, reason: 'locked' };
+    p.prestige = Math.min(20, (p.prestige || 0) + 1);
+    p.money = 300; p.fuelLoad = 100; p.damage = 0; p.wear = 0; p.selected = 0; p.cycleCrown = false;
+    p.upgrades = { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 };
+    if (!G.noSave) MS.saveProfile(p);
+    return { ok: true, prestige: p.prestige, mul: MS.prestigeMul(p) };
+  };
+  // Wildlife spotting: nearest species site within its radius & altitude band.
+  MS.wildlifeAt = function (f) {
+    if (!f) return null; const agl = f.agl || 0;
+    for (let i = 0; i < D.WILDLIFE.length; i++) {
+      const w = D.WILDLIFE[i]; if (agl > (w.maxAgl || 200)) continue;
+      for (let k = 0; k < w.sites.length; k++) {
+        const st = w.sites[k];
+        if (Math.hypot(f.x - st.x, f.z - st.z) <= (w.r || 170)) return { def: w, site: st };
+      }
+    }
+    return null;
+  };
+  // Tower ATC readback (Y): taxi -> takeoff -> approach -> landing; all four readbacks earn the traffic-pattern bonus.
+  MS.atcReadback = function (G) {
+    const M = G && G.mission, f = G && G.flight, A = M && M.atc;
+    if (!A || !f || !G.contract) return { ok: false, reason: 'none' };
+    if (f.crashed) return { ok: false, reason: 'crashed', step: A.step };
+    const step = A.step;
+    if (step >= 4) return { ok: true, reason: 'done', step: 4, done: null, pattern: !!A.pattern };
+    if (step === 0) {
+      if (!f.onGround || f.landed) return { ok: false, reason: 'airborne', step: 0, expected: 'taxi' };
+      A.done.taxi = true; A.step = 1;
+      const from = MS.apById(G.contract.from);
+      MS.radio(G, 'radio.atcTakeoff', { rwy: from.rwyNum }); MS.morale(G, 2);
+      return { ok: true, step: 0, done: 'taxi', next: 'takeoff' };
+    }
+    if (step === 1) {
+      if (!f.onGround || f.landed) return { ok: false, reason: 'airborne', step: 1, expected: 'takeoff' };
+      A.done.takeoff = true; A.step = 2; MS.morale(G, 2);
+      return { ok: true, step: 1, done: 'takeoff', next: 'approach' };
+    }
+    if (step === 2) {
+      if (f.landed) return { ok: false, reason: 'landed', step: 2, expected: 'approach' };
+      A.done.approach = true; A.step = 3; MS.morale(G, 2);
+      return { ok: true, step: 2, done: 'approach', next: 'landing' };
+    }
+    // step 3: landing clearance must have been issued by Tower and read back before touchdown
+    if (!A.landingIssued) return { ok: false, reason: 'wait', step: 3, expected: 'landing' };
+    if (f.landed) return { ok: false, reason: 'landed', step: 3, expected: 'landing' };
+    A.done.landing = true; A.step = 4;
+    A.pattern = !!(A.done.taxi && A.done.takeoff && A.done.approach && A.done.landing);
+    if (A.pattern) {
+      MS.radio(G, 'radio.atcPattern', {}); MS.event(M, 'good', 'ev.atcPattern', {}); G.toast('ring', 4); MS.morale(G, 6);
+    }
+    return { ok: true, step: 3, done: 'landing', next: null, pattern: A.pattern };
+  };
+
   // Export summary text for the debrief copy button (localized; clipboard write itself is guarded in main.js).
   MS.summaryText = function (G) {
     const r = G && G.report; if (!r) return '';
@@ -440,10 +506,12 @@
       M.side = { active: false, done: false, failed: false, t: Math.round(c.par * 0.38), site, dropDist: 0, spawnT: 0 };
     }
     M.hotT = 0; M.coldT = 0; M.carbOnT = 0; M.peakEngineT = 46; M.skyAcc = {}; M.skySeen = {}; M.skyCount = 0; M.sky = null;
+    M.spotted = {};
+    M.atc = { step: 0, done: { taxi: false, takeoff: false, approach: false, landing: false }, approachIssued: false, landingIssued: false, pattern: false };
     G.radio = [];
     MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
     MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') });
-    if (!opts.staged) MS.radio(G, 'radio.rivalStart', {});
+    if (!opts.staged) { MS.radio(G, 'radio.rivalStart', {}); MS.radio(G, 'radio.atcTaxi', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') }); }
     MS.sample(M, G.flight, true);
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase';
     G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.rolloutDone = false; G.dropRequested = false;
@@ -472,6 +540,7 @@
     M.rival.pos = rivalPosAt(M.rival, 0);
     G.mission = M; G.radio = []; G.freeFlight = true; G.lesson = null;
     MS.radio(G, 'radio.free', {});
+    M.spotted = {}; M.atc = null;
     G.navIdx = 0; M.navOnT = 0; M.turbMax = 0; M.cargoDef = null; G.morse = null; G.navNext = 1.0;
     M.stormT = 0; M.thermalT = 0; M.thermalCool = 0; M.inThermal = 0; M.thermalLift = 0; M.thermalDef = null;
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.dropRequested = false;
@@ -563,6 +632,7 @@
     MS.event(M, 'info', 'ev.tower', { rwy: ap.rwyNum, ap: AP.D(ap.name) });
     MS.radio(G, 'radio.tower', { ap: AP.D(ap.name), rwy: ap.rwyNum });
     MS.radio(G, 'radio.wrenClear', {});
+    if (M.atc) { M.atc.landingIssued = true; MS.radio(G, 'radio.atcLanding', { ap: AP.D(ap.name), rwy: ap.rwyNum }); }
   };
 
   // Player-initiated divert (V): retarget the nearest lit strip and skip remaining gates.
@@ -746,7 +816,11 @@
 
     // --- consumed aircraft event flags ---
     const e = f.ev;
-    if (e.lift) { MS.event(M, 'good', 'ev.liftoff', { ap: AP.D(MS.apById(c.from).name) }); G.toast('ok'); e.lift = false; MS.radio(G, 'radio.wrenLift', {}); MS.morale(G, 4); }
+    if (e.lift) {
+      MS.event(M, 'good', 'ev.liftoff', { ap: AP.D(MS.apById(c.from).name) }); G.toast('ok'); e.lift = false; MS.radio(G, 'radio.wrenLift', {}); MS.morale(G, 4);
+      if (M.atc && M.atc.step < 2) M.atc.step = 2;
+      if (M.atc && !M.atc.approachIssued) { M.atc.approachIssued = true; const apA = M.destAp || MS.apById(c.to); MS.radio(G, 'radio.atcApproach', { ap: AP.D(apA.name), rwy: apA.rwyNum }); }
+    }
     if (e.overheat) { MS.event(M, 'warn', 'ev.overheat'); if (!M.flags.hotWarn) { M.flags.hotWarn = true; MS.radio(G, 'radio.wrenHot', {}); } MS.morale(G, -2); G.toast('warn'); e.overheat = false; }
     if (e.cold) { MS.event(M, 'warn', 'ev.cold'); if (!M.flags.coldWarn) { M.flags.coldWarn = true; MS.radio(G, 'radio.wrenCold', {}); MS.morale(G, -1); } G.toast('warn'); e.cold = false; }
     if (e.oilLow) { MS.event(M, 'warn', 'ev.oilLow'); if (!M.flags.oilWarn) { M.flags.oilWarn = true; MS.radio(G, 'radio.wrenOil', {}); MS.morale(G, -2); } G.toast('warn'); e.oilLow = false; }
@@ -757,6 +831,17 @@
     }
     if (f.ice > 0.45 && !M.flags.icePeak) { M.flags.icePeak = true; MS.event(M, 'warn', 'ev.icePeak', { p: Math.round(f.peakIce * 100) }); MS.radio(G, 'radio.ice', {}); MS.radio(G, 'radio.wrenIcing', {}); MS.morale(G, -4); G.toast('warn'); }
     if (f.bingo && !M.diverted) M.nearest = MS.nearestSite(f);
+
+    // --- wildlife spotting: first airborne sighting per species logs radio/event/morale and persists in the logbook checklist ---
+    if (!f.crashed && !f.landed && !f.onGround) {
+      const wHit = MS.wildlifeAt(f); M.spotted = M.spotted || {};
+      if (wHit && !M.spotted[wHit.def.id]) {
+        M.spotted[wHit.def.id] = true;
+        MS.event(M, 'good', 'ev.wild', { e: AP.D(wHit.def.name) });
+        MS.radio(G, 'radio.wild_' + wHit.def.id, {}); MS.morale(G, 3); G.toast('ok');
+        if (!M.staged && !G.shotStaged && G.profile && G.profile.stats) { const spc = G.profile.stats; if (!spc.species) spc.species = MS.speciesDefault(); spc.species[wHit.def.id] = (spc.species[wHit.def.id] || 0) + 1; }
+      }
+    }
 
     // --- crash / landing / rollout transitions ---
     if (f.crashed) {
@@ -904,6 +989,8 @@
     const townBefore = (p.townRep && p.townRep[destTown]) || 0, townAfter = townBefore + repGain;
     const repTierOld = MS.repTierForPoints(townBefore), repTierNew = MS.repTierForPoints(townAfter);
     const skySeenIds = Object.keys(M.skySeen || {}).filter(k => M.skySeen[k]), skyN0 = skySeenIds.length;
+    const atcDoneN = ['taxi', 'takeoff', 'approach', 'landing'].filter(k => M.atc && M.atc.done[k]).length, atcPattern = atcDoneN === 4;
+    const wildIds = Object.keys(M.spotted || {}).filter(k => M.spotted[k]);
     const rivalTime = M.rival ? M.rival.time : MS.rivalTime(c, G.contractIdx);
     const beatRival = !crashed && landed && M.time <= rivalTime;
     const timeBonus = (ratio) => ratio <= 1 ? 0.15 : -Math.min(0.3, (ratio - 1) * 0.5);
@@ -947,6 +1034,8 @@
       const maintAmt0 = 6 + Math.min(24, Math.round(hotS * 1.4 + coldS * 0.5 + Math.max(0, (M.peakEngineT || 0) - 94) * 0.3));
       const maintAmt = Math.max(3, Math.round(maintAmt0 * (1 - repTierNew.def.maintDisc / 100))); // town reputation discount on maintenance
       maintOut = maintAmt; lines.push({ key: 'pay.maint', amt: -maintAmt, args: { t: peakT } });
+      if (atcPattern) lines.push({ key: 'pay.atc', amt: Math.round(base * 0.05), args: {} });
+      if (wildIds.length > 0) lines.push({ key: 'pay.wildlife', amt: Math.round(base * 0.03 * wildIds.length), args: { n: wildIds.length } });
     }
     lines.push({ key: 'pay.league', amt: 0, pts: league.pts, args: { pos: league.pos, n: league.of, r: AP.D(league.rivalDay.name) } });
     // difficulty pay multiplier (Calm 0.85x / Standard 1.0x / Storm 1.25x), shown as a ledger line next to base pay
@@ -954,6 +1043,11 @@
     if (!crashed && diffObj.pay !== 1) {
       const total0 = Math.max(0, lines.reduce((s, l) => s + l.amt, 0)), adj = Math.round(total0 * (diffObj.pay - 1));
       if (adj !== 0) lines.splice(1, 0, { key: 'pay.diff', amt: adj, args: { p: Math.abs(Math.round((diffObj.pay - 1) * 100)), d: AP.L('diff.' + G.profile.settings.difficulty) } });
+    }
+    const pMul = MS.prestigeMul(p);
+    if (!crashed && pMul !== 1) {
+      const total1 = Math.max(0, lines.reduce((s, l) => s + l.amt, 0)), padj = Math.round(total1 * (pMul - 1));
+      if (padj !== 0) lines.splice(1, 0, { key: 'pay.prestige', amt: padj, args: { r: p.prestige, p: Math.round((pMul - 1) * 100) } });
     }
     const total = crashed ? 0 : Math.max(0, lines.reduce((s, l) => s + l.amt, 0));
     const completed = !crashed && landed, onRunway = completed && td && !td.rough;
@@ -987,6 +1081,7 @@
     if (!G.shotStaged) {
       p.stats.flights++;
       const iceDone = completed && td && td.iceStrip;
+      if (c.id === 'aurora-crown' && onRunway) p.cycleCrown = true;
       if (onRunway) {
         p.stats.landings++;
         if (!p.stats.bestGrade || ['F', 'D', 'C', 'B', 'A', 'A+'].indexOf(td.grade) > ['F', 'D', 'C', 'B', 'A', 'A+'].indexOf(p.stats.bestGrade)) p.stats.bestGrade = td.grade;
@@ -1067,7 +1162,8 @@
       iceStrip: !!(td && td.iceStrip), rescue: !!(td && td.iceStrip && MS.rescueEligible(G, M, f, c)), thermalT: Math.round(M.thermalT || 0),
       seasonId: seasonF.id, festivalId: activeFest ? activeFest.id : null, side: M.side ? { done: !!M.side.done, siteId: M.side.site.id } : null,
       townId: destTown, townGain: repGain, townTotal: townAfter, townTier: repTierNew.index, townTierUp: repTierNew.index > repTierOld.index,
-      skySeen: skySeenIds, skyCount: skyN0, replayHead: 0,
+      skySeen: skySeenIds, skyCount: skyN0, replayHead: 0, prestige: p.prestige || 0, prestigeMul: pMul,
+      atc: { readbacks: atcDoneN, pattern: atcPattern }, spotted: wildIds, atcPattern: atcPattern,
       maintCost: crashed ? 0 : maintOut, hotT: Math.round(M.hotT || 0), coldT: Math.round(M.coldT || 0), peakEngineT: Math.round(M.peakEngineT || 0), carbHeat: !!f.carbHeat,
       daily: (G.daily && G.daily.idx === G.contractIdx) ? { date: G.daily.date, seed: G.daily.seed, idx: G.daily.idx } : null,
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
@@ -1106,6 +1202,8 @@
     MS.ensureSettings(G.profile);
     G.profile.league = { pts: { you: 44, vesper: 41, kate: 33, juno: 28, skye: 24, moor: 19, rook: 15 }, rounds: 5, wins: 1, bestPos: 1, last: null };
     G.profile.townRep = { haven: 14, kestrel: 12, skarn: 4, lowmoor: 8, drift: 6, frost: 3 };
+    G.profile.prestige = 1; G.profile.cycleCrown = false;
+    G.profile.stats.species = { whale: 2, seals: 1, puffins: 3, reindeer: 0 };
     const f = G.flight, ap = MS.apById('haven');
     const u = -ap.len * 0.23;
     f.x = ap.x + ap.dirx * u; f.z = ap.z + ap.dirz * u; f.y = ap.elev + AP.PLANE_H; f.yaw = U.rad(ap.hdg);
@@ -1130,6 +1228,8 @@
     M.inThermal = 0.82; M.thermalT = 5.4; M.thermalLift = 2.3; M.thermalDef = D.THERMALS[0]; M.stormT = 3; M.windLayer = MS.windLayer(f.agl).id; // thermal soaring + ridge layer for the HUD
     f.carbHeat = true; f.oilPress = 70; f.engineTemp = 86; M.peakEngineT = 92; M.hotT = 0; M.coldT = 0; M.carbOnT = 12; // engine systems readings for the flight HUD
     M.sky = 'meteor'; M.skySeen = { meteor: true }; M.skyCount = 1; M.skyAcc = { meteor: 6.2 }; // staged on the meteor-shower window (t=168 s) for HUD chip + renderer
+    M.atc = { step: 2, done: { taxi: true, takeoff: true, approach: false, landing: false }, approachIssued: true, landingIssued: false, pattern: false }; // airborne: approach clearance awaiting Y readback
+    M.spotted = { whale: true, puffins: true };
     M.surgeGates = 1; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 2; // staged at t=168 s on the surge crest: harbour festival under way
     if (M.cellState) { M.cellState.threads = 1; M.cellState.inCell = false; }
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
@@ -1155,6 +1255,8 @@
     MS.event(M, 'info', 'ev.tower', { rwy: dst.rwyNum, ap: AP.D(dst.name) });
     G.radio = [{ key: 'radio.course', args: { ap: AP.D(dst.name) }, t: 104 }, { key: 'radio.tower', args: { ap: AP.D(dst.name), rwy: dst.rwyNum }, t: 210 }, { key: 'radio.wrenClear', args: {}, t: 212 }];
     M.morale = 78; M.streak = 3; M.bestStreak = 3; M.streakPts = 0.5; M.navOnT = 2.4; M.cargoDef = MS.cargoOf(c);
+    M.atc = { step: 3, done: { taxi: true, takeoff: true, approach: true, landing: false }, approachIssued: true, landingIssued: true, pattern: false }; // landing clearance awaiting Y readback
+    M.spotted = { seals: true };
     G.navIdx = 1; M.navIdentPulse = st.time; G.morse = null; G.navNext = 99;
     M.surgeGates = 3; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 1; // staged at t=252 s, also inside the surge crest
     if (M.rival) { M.rival.pos = rivalPosAt(M.rival, M.time); M.rival.rivalArc = U.clamp(M.time / M.rival.time, 0, 1) * M.rival.total; M.rival.planeArc = M.rival.total * 0.93; M.rival.gapSec = 1.4; }
@@ -1246,6 +1348,7 @@
       league: { pos: 2, of: 7, pts: 14, rivalDayId: MS.rivalOfDayIdx(MS.todayStr()), youTotal: 44, rounds: 5 }, iceStrip: false, rescue: false, thermalT: 0,
       seasonId: 'winter', festivalId: null, side: null, maintCost: 12, hotT: 0, coldT: 0, peakEngineT: 86, carbHeat: false,
       townId: 'kestrel', townGain: 3, townTotal: 12, townTier: 2, townTierUp: false, skySeen: [], skyCount: 0,
+      prestige: 1, prestigeMul: 1.15, atc: { readbacks: 4, pattern: true }, atcPattern: true, spotted: ['whale', 'puffins'],
       pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) {
@@ -1253,6 +1356,7 @@
       MS.ensureSettings(G.profile); G.profile.pb['first-light'] = { time: 292, grade: 'A', samples: [[0, 2320, 259, -1780], [60, 2210, 720, -2140], [120, 2540, 900, -2520], [292, 2543, 12, -1993]] };
       G.profile.league = { pts: { you: 44, vesper: 41, kate: 33, juno: 28, skye: 24, moor: 19, rook: 15 }, rounds: 5, wins: 1, bestPos: 1, last: { contractIdx: 0, pos: 2, pts: 14, date: MS.todayStr(), rd: MS.rivalOfDay(MS.todayStr()).id } };
       G.profile.townRep = { haven: 14, kestrel: 12, skarn: 4, lowmoor: 8, drift: 6, frost: 3 };
+      G.profile.prestige = 1; G.profile.cycleCrown = false; G.profile.stats.species = { whale: 2, seals: 1, puffins: 3, reindeer: 0 };
     }
     G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
     G.replayT = Math.round(report.time * 0.62); G.replayPlaying = false; G.replaySpeed = 2; G.copyStatus = ''; G.copyUntil = 0; G.clipboardText = '';

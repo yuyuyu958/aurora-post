@@ -129,6 +129,11 @@
     } catch (err) { try { fallbackCopy(text); } catch (e2) { /* guarded */ } }
     AP.Audio.blip(text ? 'ok' : 'warn');
   }
+  function doPrestige() {
+    const res = AP.Mission.prestige(G);
+    if (res.ok) { G.prestigeConfirm = false; G.prestigeAt = G.clock; AP.Audio.blip('ring', 5); }
+    else { G.prestigeConfirm = false; AP.Audio.blip('warn'); }
+  }
   function debriefActivate(i) {
     const r = G.report; if (!r || !r.next) return;
     const ci = r.next[i]; if (ci === undefined) return;
@@ -182,6 +187,9 @@
     else if (id === 'replay:speed') { const sp = [1, 2, 4], i = sp.indexOf(G.replaySpeed || 1); G.replaySpeed = sp[(i + 1) % sp.length]; AP.Audio.blip('click'); }
     else if (id === 'replay:scrub') { if (G.report) { G.replayT = U.sat(((AP.UI.hx === undefined ? 176 : AP.UI.hx) - 98) / 172) * G.report.time; G.replayPlaying = false; } }
     else if (id === 'copy:summary') copySummary();
+    else if (id === 'prestige:ask') { if (AP.Mission.canPrestige(G.profile)) { G.prestigeConfirm = true; AP.Audio.blip('click'); } }
+    else if (id === 'prestige:yes') doPrestige();
+    else if (id === 'prestige:cancel') { G.prestigeConfirm = false; AP.Audio.blip('click'); }
     else if (id === 'board') { gotoTitle(); }
   };
   G.toast = function (kind, arg) {
@@ -190,11 +198,21 @@
   };
 
   // ---------------- Input ----------------
-  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyJ', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
+  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyJ', 'KeyY', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
   function logical(e) { return [(e.clientX - G.ox) / G.scale, (e.clientY - G.oy) / G.scale]; }
   function onKeyDown(code, repeat) {
     if (repeat) return;
     AP.Audio.onKey();
+    if (G.prestigeConfirm) {
+      if (code === 'KeyY') doPrestige();
+      else if (code === 'KeyP' || code === 'Escape' || code === 'Enter') { G.prestigeConfirm = false; AP.Audio.blip('click'); }
+      return;
+    }
+    if (code === 'KeyY') {
+      // Y reads back the current Tower ATC clearance (taxi -> takeoff -> approach -> landing) in flight / paused.
+      if ((G.state === 'flight' || G.state === 'paused') && G.flight && G.mission && G.mission.atc) { const res = AP.Mission.atcReadback(G); AP.Audio.blip(res.ok ? 'ok' : 'warn'); }
+      return;
+    }
     if (code === 'KeyL') { toggleLang(); return; }
     if (code === 'KeyN') {
       // In flight / paused N tunes the next VOR beacon; in menus it remains the sound on/off toggle.
@@ -219,6 +237,7 @@
         else if (code === 'Enter') startSelected();
         else if (code === 'KeyH') G.onAction('hangar');
         else if (code === 'KeyG') G.onAction('league');
+        else if (code === 'KeyP') { if (AP.Mission.canPrestige(G.profile)) { G.prestigeConfirm = true; AP.Audio.blip('click'); } }
         else if (code === 'KeyT') G.onAction('feats');
         else if (code === 'KeyM') G.onAction('map');
         else if (code === 'KeyF') G.onAction('school');
@@ -243,6 +262,7 @@
         break;
       case 'logbook':
         if (code === 'KeyB') gotoTitle();
+        else if (code === 'KeyP') { if (AP.Mission.canPrestige(G.profile)) { G.prestigeConfirm = true; AP.Audio.blip('click'); } }
         break;
       case 'league':
         if (code === 'KeyG') gotoTitle();
@@ -662,6 +682,7 @@
       }
     }
     else if (st === 'debrief') AP.Screens.drawDebrief(ctx, G);
+    if (G.prestigeConfirm) AP.Screens.drawPrestigeConfirm(ctx, G);
     const reg = st === 'flight' ? null : AP.UI.press(AP.UI.hx, AP.UI.hy);
     const cur = reg && !reg.disabled ? 'pointer' : st === 'flight' ? (G.drag ? 'grabbing' : 'crosshair') : 'default';
     if (cur !== uiCursor) { uiCursor = cur; hudc.style.cursor = cur; }

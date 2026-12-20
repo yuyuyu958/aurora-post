@@ -87,6 +87,16 @@
     UI.rrect(ctx, 52, 334, lw2, 28, 14); ctx.fillStyle = 'rgba(8,13,38,0.76)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.45)'; ctx.lineWidth = 1.1; ctx.stroke();
     ctx.beginPath(); ctx.arc(68, 348, 4.2, 0, 6.2832); ctx.fillStyle = C.amberHi; ctx.fill();
     UI.text(ctx, lgTxt, 80, 352.6, FONT(700, 11.5), C.cream, 'left');
+    // New Game Plus golden badge: PRESTIGE rank + permanent multiplier once earned, or NEW GAME+ READY when Aurora Crown is cleared
+    const canPr = AP.Mission.canPrestige && AP.Mission.canPrestige(p), prN = p.prestige || 0;
+    if (canPr || prN > 0) {
+      const prTxt = canPr ? '✦ ' + L('pr.ready') : '✦ ' + L('pr.badgeMul', { n: prN, m: AP.Mission.prestigeMul(p).toFixed(2) });
+      const pbw = UI.tw(ctx, prTxt, FONT(700, 10.5)) + 30, pbx = 52 + lw2 + 10;
+      UI.rrect(ctx, pbx, 334, pbw, 28, 14); ctx.fillStyle = canPr ? 'rgba(98,60,10,0.94)' : 'rgba(62,42,10,0.88)'; ctx.fill();
+      ctx.strokeStyle = C.amberHi; ctx.lineWidth = canPr ? 1.9 : 1.2; ctx.stroke();
+      UI.text(ctx, prTxt, pbx + pbw / 2, 352.6, FONT(700, 10.5), C.amberHi, 'center');
+      if (canPr) UI.hot.push({ id: 'prestige:ask', x: pbx, y: 334, w: pbw, h: 28 });
+    }
     // call to action
     const breathe = 0.72 + 0.28 * Math.sin(t * 3.2);
     ctx.save(); ctx.globalAlpha = breathe;
@@ -691,6 +701,13 @@
     UI.panel(ctx, 132, 110, 372, 486, { r: 12 });
     UI.text(ctx, L('ft.rank'), 154, 138, FONT(700, 11), C.teal, 'left');
     UI.text(ctx, AP.D(cur.name), 154, 180, FONT(700, 30), C.amberHi, 'left');
+    if ((p.prestige || 0) > 0 || (AP.Mission.canPrestige && AP.Mission.canPrestige(p))) {
+      const canPrL = AP.Mission.canPrestige && AP.Mission.canPrestige(p), prNL = p.prestige || 0;
+      const prTxtL = canPrL ? '✦ ' + L('pr.ready') : '✦ ' + L('pr.badgeMul', { n: prNL, m: AP.Mission.prestigeMul(p).toFixed(2) });
+      const pwL = UI.tw(ctx, prTxtL, FONT(700, 9.4)) + 20, pxL = 492 - pwL;
+      UI.rrect(ctx, pxL, 124, pwL, 22, 11); ctx.fillStyle = canPrL ? 'rgba(98,60,10,0.95)' : 'rgba(62,42,10,0.9)'; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = canPrL ? 1.7 : 1.1; ctx.stroke();
+      UI.text(ctx, prTxtL, pxL + pwL / 2, 139, FONT(700, 9.4), C.amberHi, 'center');
+    }
     const prog = next ? U.sat((st.pay - cur.xp) / (next.xp - cur.xp)) : 1;
     UI.bar(ctx, 154, 194, 328, 10, prog, C.teal);
     UI.text(ctx, next ? U.comma(st.pay) + ' / ' + U.comma(next.xp) + ' c  ·  ' + L('ft.nextRank', { r: AP.D(next.name) }) : L('ft.max'), 154, 222, FONT(700, 11.5), C.cream, 'left');
@@ -751,10 +768,23 @@
     UI.panel(ctx, 834, 252, 302, 344, { r: 11 });
     UI.text(ctx, L('lb.records'), 850, 276, FONT(700, 12), C.amber, 'left');
     D.CONTRACTS.forEach((ci, i) => {
-      const col = i % 2, row = Math.floor(i / 2), x = 850 + col * 144, y = 294 + row * 42, rec = p.pb && p.pb[ci.id];
-      UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 132, FONT(700, 9.6)), x, y, FONT(700, 9.6), rec ? C.cream : 'rgba(190,200,225,0.6)', 'left');
-      UI.text(ctx, rec ? U.fmtTimeT(Math.round(rec.time)) + ' · ' + (rec.grade || '—') : '—', x, y + 15, FONT(700, 11.5), rec ? C.teal : C.dim, 'left');
+      const col = i % 2, row = Math.floor(i / 2), x = 850 + col * 144, y = 294 + row * 34, rec = p.pb && p.pb[ci.id];
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 132, FONT(700, 9.4)), x, y, FONT(700, 9.4), rec ? C.cream : 'rgba(190,200,225,0.6)', 'left');
+      UI.text(ctx, rec ? U.fmtTimeT(Math.round(rec.time)) + ' · ' + (rec.grade || '—') : '—', x, y + 13, FONT(700, 10.8), rec ? C.teal : C.dim, 'left');
     });
+    // wildlife species checklist (persisted sightings across all sorties)
+    {
+      const spc = (st.species) || {}, spN = (D.WILDLIFE || []).filter(w => (spc[w.id] || 0) > 0).length;
+      UI.text(ctx, L('lb.species'), 850, 540, FONT(700, 11), C.amber, 'left');
+      UI.text(ctx, spN + ' / ' + (D.WILDLIFE || []).length, 1136, 540, FONT(700, 10), spN >= (D.WILDLIFE || []).length ? C.teal : C.dim, 'right');
+      (D.WILDLIFE || []).forEach((w, i) => {
+        const col = i % 2, row = Math.floor(i / 2), sx = 850 + col * 146, sy = 558 + row * 19, n = spc[w.id] || 0, has = n > 0;
+        ctx.beginPath(); ctx.arc(sx + 5, sy - 3.4, 5.2, 0, 6.2832); ctx.fillStyle = has ? 'rgba(77,240,207,0.9)' : 'rgba(255,255,255,0.08)'; ctx.fill(); ctx.strokeStyle = has ? C.teal : 'rgba(160,175,205,0.5)'; ctx.lineWidth = 1.1; ctx.stroke();
+        if (has) UI.text(ctx, '✓', sx + 5, sy - 0.2, FONT(700, 7.6), '#062028', 'center');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(w.name), 96, FONT(600, 9, 'b')), sx + 15, sy, FONT(600, 9, 'b'), has ? C.cream : 'rgba(190,200,225,0.6)', 'left');
+        UI.text(ctx, has ? '×' + n : '—', sx + 132, sy, FONT(700, 8.8, 'm'), has ? C.teal : C.dim, 'right');
+      });
+    }
     // right column lower: achievements summary + back
     UI.panel(ctx, 520, 452, 616, 144, { r: 11 });
     UI.text(ctx, L('ft.list') + ': ' + (p.feats || []).length + ' / ' + D.FEATS.length + '   ·   ' + L('ls.sub', { n: (p.lessons || []).length, t: D.LESSONS.length }) + '   ·   ' + L('lt.sub', { n: (p.done || []).length, t: D.CONTRACTS.length }), 536, 478, FONT(700, 12), C.amber, 'left');
@@ -763,18 +793,52 @@
     UI.text(ctx, L('lb.calendar') + ' · ' + AP.D(seasn.name).toUpperCase(), 536, 500, FONT(700, 10.2), C.amber, 'left');
     UI.text(ctx, L('lb.festActive') + (activeFe ? ' · ' + AP.D(activeFe.name) + ' +' + activeFe.bonusPct + '%' : ' · —'), 1120, 500, FONT(700, 9), C.teal, 'right');
     fests.forEach((f, i) => {
-      const fx = 536 + i * 148, fy = 510, fw = 140, fh = 77, act = f.active;
+      const fx = 536 + i * 148, fy = 510, fw = 140, fh = 64, act = f.active;
       UI.rrect(ctx, fx, fy, fw, fh, 8); ctx.fillStyle = act ? 'rgba(22,86,96,0.80)' : 'rgba(12,18,48,0.62)'; ctx.fill(); ctx.strokeStyle = act ? C.teal : 'rgba(255,255,255,0.10)'; ctx.lineWidth = act ? 1.6 : 1; ctx.stroke();
-      UI.text(ctx, (act ? '★ ' : '') + f.startStr.slice(5).replace('-', '/') + '–' + f.endStr.slice(5).replace('-', '/'), fx + 8, fy + 16, FONT(700, 8.6), act ? C.teal : C.dim, 'left');
-      UI.text(ctx, '+' + f.bonusPct + '%', fx + fw - 8, fy + 16, FONT(700, 9.2), C.amberHi, 'right');
-      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.def.name), fw - 16, FONT(700, 10.2)), fx + 8, fy + 32, FONT(700, 10.2), act ? C.cream : C.amberHi, 'left');
-      UI.text(ctx, UI.ellipsis(ctx, AP.D(D.CONTRACTS[f.contractIdx].name), fw - 16, FONT(600, 8.7, 'b')), fx + 8, fy + 47, FONT(600, 8.7, 'b'), 'rgba(220,230,246,0.88)', 'left');
-      UI.text(ctx, act ? L('lb.active') : L('lb.upcoming') + ' ' + (f.daysTo > 0 ? f.daysTo + L('lb.days') : ''), fx + 8, fy + 65, FONT(700, 8.4), act ? C.teal : C.dim, 'left');
-      UI.text(ctx, U.comma(D.CONTRACTS[f.contractIdx].pay) + ' c', fx + fw - 8, fy + 65, FONT(600, 8.2), C.dim, 'right');
+      UI.text(ctx, (act ? '★ ' : '') + f.startStr.slice(5).replace('-', '/') + '–' + f.endStr.slice(5).replace('-', '/'), fx + 8, fy + 14, FONT(700, 8.4), act ? C.teal : C.dim, 'left');
+      UI.text(ctx, '+' + f.bonusPct + '%', fx + fw - 8, fy + 14, FONT(700, 9), C.amberHi, 'right');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.def.name), fw - 16, FONT(700, 10)), fx + 8, fy + 28, FONT(700, 10), act ? C.cream : C.amberHi, 'left');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(D.CONTRACTS[f.contractIdx].name), fw - 16, FONT(600, 8.5, 'b')), fx + 8, fy + 41, FONT(600, 8.5, 'b'), 'rgba(220,230,246,0.88)', 'left');
+      UI.text(ctx, act ? L('lb.active') : L('lb.upcoming') + ' ' + (f.daysTo > 0 ? f.daysTo + L('lb.days') : ''), fx + 8, fy + 56, FONT(700, 8.2), act ? C.teal : C.dim, 'left');
+      UI.text(ctx, U.comma(D.CONTRACTS[f.contractIdx].pay) + ' c', fx + fw - 8, fy + 56, FONT(600, 8, 'm'), C.dim, 'right');
     });
+    // wildlife species checklist strip (persisted sightings across all sorties)
+    {
+      const spcL = (st.species) || {}; let spx = 536;
+      const lab = L('lb.species') + ':';
+      UI.text(ctx, lab, spx, 587.5, FONT(700, 8.3), C.amber, 'left'); spx += UI.tw(ctx, lab, FONT(700, 8.3)) + 8;
+      (D.WILDLIFE || []).forEach(w => {
+        const n = spcL[w.id] || 0, has = n > 0, txt = (has ? '✓ ' : '○ ') + AP.D(w.name) + (has ? ' ×' + n : '');
+        UI.text(ctx, txt, spx, 587.5, FONT(700, 8.1), has ? C.teal : C.dim, 'left'); spx += UI.tw(ctx, txt, FONT(700, 8.1)) + 11;
+      });
+    }
     UI.button(ctx, 'back', 132, 618, 300, 44, L('lb.back'), { fs: 13 });
     UI.button(ctx, 'letters', 444, 618, 210, 44, L('lettersBtn') + ' (' + (p.done || []).length + '/' + D.CONTRACTS.length + ')', { fs: 12 });
     UI.text(ctx, L('lb.keys'), 678, 645, FONT(600, 11), C.dim, 'left');
+    {
+      const canPrB = AP.Mission.canPrestige && AP.Mission.canPrestige(p), prNB = p.prestige || 0;
+      if (canPrB || prNB > 0) {
+        const bTxt = canPrB ? '✦ ' + L('pr.logBtn') : '✦ ' + L('pr.badgeMul', { n: prNB, m: AP.Mission.prestigeMul(p).toFixed(2) });
+        UI.rrect(ctx, 884, 618, 242, 44, 9); ctx.fillStyle = canPrB ? 'rgba(98,60,10,0.95)' : 'rgba(52,36,10,0.9)'; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = canPrB ? 1.8 : 1.2; ctx.stroke();
+        UI.text(ctx, bTxt, 884 + 121, 645, FONT(700, 11.5), C.amberHi, 'center');
+        if (canPrB) UI.hot.push({ id: 'prestige:ask', x: 884, y: 618, w: 242, h: 44 });
+      }
+    }
+  };
+
+  // New Game Plus confirmation modal (drawn over the title / logbook; Y confirms, P / Esc cancels).
+  S.drawPrestigeConfirm = function (ctx, g) {
+    const p = g.profile, cur = p.prestige || 0, next = cur + 1, mulNext = 1 + 0.15 * next, mulNow = AP.Mission.prestigeMul(p);
+    ctx.fillStyle = 'rgba(2,4,12,0.74)'; ctx.fillRect(0, 0, 1280, 720);
+    const x = 330, y = 170, w = 620, h = 330;
+    UI.panel(ctx, x, y, w, h, { r: 16, tick: true, lw: 1.6, stroke: 'rgba(255,179,71,0.78)' });
+    UI.text(ctx, '✦ ' + L('pr.title'), x + 30, y + 44, FONT(700, 24), C.amber, 'left');
+    UI.text(ctx, L('pr.confirmTitle'), x + 30, y + 82, FONT(700, 17), C.cream, 'left');
+    UI.wrap(ctx, L('pr.confirmBody', { n: next, m: mulNext.toFixed(2) }), x + 30, y + 112, w - 60, FONT(600, 12.2, 'b'), 'rgba(225,232,246,0.9)', 17, 5);
+    UI.text(ctx, L('pr.kept'), x + 30, y + 214, FONT(600, 10.8, 'b'), C.teal, 'left');
+    UI.text(ctx, '✦ ' + L('pr.badgeMul', { n: next, m: mulNext.toFixed(2) }) + '   (' + L('pr.now') + ' ×' + mulNow.toFixed(2) + ')', x + 30, y + 240, FONT(700, 12.2), C.amberHi, 'left');
+    UI.button(ctx, 'prestige:yes', x + 30, y + 268, 270, 42, L('pr.yes'), { kind: 'primary', fs: 13 });
+    UI.button(ctx, 'prestige:cancel', x + 320, y + 268, 270, 42, L('pr.no'), { fs: 12 });
   };
 
   // ---------------- SETTINGS & ACCESSIBILITY (O key / title button) ----------------
