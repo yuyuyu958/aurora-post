@@ -524,21 +524,40 @@
 
   // Co-pilot radio log: the newest three short lines from G.radio (fed by real mission events: ground, gates,
   // tower clearance, bingo, divert, icing, drop results), oldest faded at the top and newest brightest below.
+  // Wren co-pilot radio card: round portrait medallion (headset + shoulders), WREN header, the newest three
+  // messages and a small WREN MORALE meter that fills with clean flying and pays a bonus at debrief.
   HUD.radioPanel = function (ctx, g) {
-    const log = g.radio || [], x = 264, y = 590, w = 292, h = 68;
+    const log = g.radio || [], M = g.mission, x = 264, y = 576, w = 300, h = 84;
     UI.panel(ctx, x, y, w, h, { r: 9, lw: 1.1 });
-    const blink = 0.55 + 0.45 * Math.sin(g.time * 5.5);
-    ctx.beginPath(); ctx.arc(x + 13, y + 14, 3.2, 0, 6.2832); ctx.fillStyle = 'rgba(255,179,71,' + (0.35 + 0.6 * blink).toFixed(2) + ')'; ctx.fill();
-    UI.text(ctx, L('hud.radio'), x + 21, y + 18, AP.font(700, 10.5), C.teal, 'left');
-    UI.text(ctx, '121.50 MHz', x + w - 10, y + 18, AP.font(600, 9.5, 'm'), C.dim, 'right');
+    // portrait medallion
+    const px = x + 24, py = y + 21, acc = HUD.liveryAccent(g);
+    ctx.save(); ctx.beginPath(); ctx.arc(px, py, 15, 0, 6.2832); ctx.fillStyle = 'rgba(12,24,46,0.95)'; ctx.fill();
+    ctx.strokeStyle = acc; ctx.lineWidth = 1.6; ctx.stroke(); ctx.beginPath(); ctx.arc(px, py, 15, 0, 6.2832); ctx.clip();
+    // shoulders + neck
+    ctx.beginPath(); ctx.ellipse(px, py + 15, 12, 9, 0, 0, 6.2832); ctx.fillStyle = 'rgba(38,96,110,0.95)'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(px, py + 11.5, 4.6, 4.5, 0, 0, 6.2832); ctx.fillStyle = '#e6b58f'; ctx.fill();
+    // head + hair + headset
+    ctx.beginPath(); ctx.arc(px, py - 2, 6.4, 0, 6.2832); ctx.fillStyle = '#f2c7a2'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py - 4.2, 6.8, Math.PI * 1.02, Math.PI * 1.98); ctx.fillStyle = '#3a2a2a'; ctx.fill();
+    ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(px, py - 3.2, 7.6, -1.2, 1.25); ctx.stroke();
+    ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(px - 7.4, py - 2.2, 1.7, 0, 6.2832); ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(x + 38, y + 11, 2.4, 0, 6.2832); ctx.fillStyle = C.teal; ctx.fill(); // live dot
+    UI.text(ctx, 'WREN · ' + L('hud.radio'), x + 45, y + 18, AP.font(700, 10.2), C.teal, 'left');
+    UI.text(ctx, '121.50 MHz', x + w - 10, y + 18, AP.font(600, 9.2, 'm'), C.dim, 'right');
     const lines = log.slice(-3);
     for (let i = 0; i < 3; i++) {
-      const msg = lines[i + lines.length - 3], yy = y + 34 + i * 14.5;
+      const msg = lines[i + lines.length - 3], yy = y + 34 + i * 14;
       if (!msg) { if (i === 2) UI.text(ctx, L('radio.standby'), x + 12, yy, AP.font(600, 11, 'b'), 'rgba(157,176,212,0.55)', 'left'); continue; }
-      const newest = i === lines.length - 1, txt = UI.ellipsis(ctx, L(msg.key, msg.args), w - 30, AP.font(newest ? 700 : 600, 11.3, 'b'));
-      UI.text(ctx, '›', x + 10, yy, AP.font(700, 12), newest ? C.amber : 'rgba(255,179,71,0.55)', 'left');
-      UI.text(ctx, txt, x + 21, yy, AP.font(newest ? 700 : 600, 11.3, 'b'), newest ? C.cream : (i === lines.length - 2 ? 'rgba(247,239,226,0.72)' : 'rgba(247,239,226,0.46)'), 'left');
+      const newest = i === lines.length - 1, txt = UI.ellipsis(ctx, L(msg.key, msg.args), w - 50, AP.font(newest ? 700 : 600, 11, 'b'));
+      UI.text(ctx, '›', x + 24, yy, AP.font(700, 12), newest ? C.amber : 'rgba(255,179,71,0.55)', 'left');
+      UI.text(ctx, txt, x + 36, yy, AP.font(newest ? 700 : 600, 11, 'b'), newest ? C.cream : (i === lines.length - 2 ? 'rgba(247,239,226,0.72)' : 'rgba(247,239,226,0.46)'), 'left');
     }
+    // morale meter
+    const mor = M && M.morale !== undefined ? U.clamp(M.morale, 0, 100) : 50, mc = mor >= 75 ? C.teal : mor >= 45 ? C.amber : C.red;
+    UI.text(ctx, L('morale.label'), x + 12, y + 76, AP.font(700, 8.2), C.teal, 'left');
+    UI.bar(ctx, x + 58, y + 70, w - 122, 6, mor / 100, mc, 'rgba(255,255,255,0.09)');
+    UI.text(ctx, Math.round(mor) + '%', x + w - 10, y + 76, AP.font(700, 9.2, 'm'), mc, 'right');
   };
 
   // Chevrons projected onto the active gate rim, notched inward like a fly-through aperture. They stay crisp
@@ -750,10 +769,13 @@
     UI.text(ctx, L('ui.bigmapClose'), lx, my0 + ms - 14, AP.font(700, 13), C.amberHi, 'left');
   };
 
+  HUD.hexA = function (hex, a) { const h = String(hex || '#ffb347').replace('#', ''); const r = parseInt(h.slice(0, 2), 16) || 255, g = parseInt(h.slice(2, 4), 16) || 179, b = parseInt(h.slice(4, 6), 16) || 71; return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')'; };
+  HUD.liveryAccent = function (g) { const l = AP.Mission && AP.Mission.liveryById ? AP.Mission.liveryById(g.profile && g.profile.livery) : null; return l && l.accent ? l.accent : '#ffb347'; };
+
   // Cockpit canopy framing drawn behind the HUD glass: windshield A-pillars, top bow, glareshield lip and the
   // hazy arcs of the spinning propellers at the lower corners (sells the pilot's-seat view without hiding the sky).
   HUD.cockpitFrame = function (ctx, g) {
-    const t = g.time || 0;
+    const t = g.time || 0, acc = HUD.liveryAccent(g);
     // canopy bow across the top of the windshield
     let lg = ctx.createLinearGradient(0, 40, 0, 128); lg.addColorStop(0, 'rgba(4,7,18,0.92)'); lg.addColorStop(0.7, 'rgba(5,8,22,0.72)'); lg.addColorStop(1, 'rgba(5,8,22,0)');
     ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(0, 40); ctx.lineTo(1280, 40); ctx.lineTo(1280, 100); ctx.quadraticCurveTo(640, 132, 0, 100); ctx.closePath(); ctx.fill();
@@ -769,10 +791,10 @@
       ctx.save(); ctx.translate(px, py); ctx.rotate(rot * 0.08);
       for (let k = 0; k < 5; k++) {
         const a0 = k * 1.2566 + rot, a1 = a0 + 0.75;
-        ctx.strokeStyle = 'rgba(255,214,150,' + (0.10 + 0.05 * Math.sin(t * 5 + k)).toFixed(2) + ')'; ctx.lineWidth = 7 - k * 0.6;
+        ctx.strokeStyle = HUD.hexA(acc, (0.12 + 0.06 * Math.sin(t * 5 + k)).toFixed(2)); ctx.lineWidth = 7 - k * 0.6;
         ctx.beginPath(); ctx.arc(0, 0, 92 - k * 9, a0, a1); ctx.stroke();
       }
-      ctx.beginPath(); ctx.arc(0, 0, 9, 0, 6.2832); ctx.fillStyle = 'rgba(255,179,71,0.55)'; ctx.fill(); ctx.restore();
+      ctx.beginPath(); ctx.arc(0, 0, 9, 0, 6.2832); ctx.fillStyle = HUD.hexA(acc, 0.75); ctx.fill(); ctx.restore();
     }
     // side consoles filling the lower corners (they frame the nose deck and carry the minimap / status panels)
     for (let s = -1; s <= 1; s += 2) {
@@ -784,7 +806,7 @@
     // glareshield lip just above the instrument panel
     lg = ctx.createLinearGradient(0, 500, 0, 574); lg.addColorStop(0, 'rgba(5,8,20,0)'); lg.addColorStop(0.62, 'rgba(5,8,20,0.86)'); lg.addColorStop(1, 'rgba(9,12,24,0.96)');
     ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(150, 574); ctx.quadraticCurveTo(640, 508, 1130, 574); ctx.lineTo(1130, 596); ctx.lineTo(150, 596); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,179,71,0.26)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(170, 570); ctx.quadraticCurveTo(640, 504, 1110, 570); ctx.stroke();
+    ctx.strokeStyle = HUD.hexA(acc, 0.42); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(170, 570); ctx.quadraticCurveTo(640, 504, 1110, 570); ctx.stroke();
   };
 
   // Cockpit instrument panel (viewMode === 'cockpit'): five round gauges and a small annunciator.

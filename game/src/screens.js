@@ -133,7 +133,7 @@
       const dim = !ok;
       UI.text(ctx, String(i + 1).padStart(2, '0'), px + 26, y + 26, FONT(700, 13.5), dim ? 'rgba(255,179,71,0.45)' : C.amber, 'left');
       UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 250, FONT(700, 15.5)), px + 54, y + 19, FONT(700, 15.5), dim ? 'rgba(247,239,226,0.5)' : C.cream, 'left');
-      const wIcon = ci.storm ? '⛈' : ci.surgeLock ? '✦' : ci.dawn ? '◐' : '☾';
+      const wIcon = ci.finale ? '♛' : ci.storm ? '⛈' : ci.surgeLock ? '✦' : ci.dawn ? '◐' : '☾';
       const pbR = p.pb && p.pb[ci.id], pbTxt = pbR ? 'PB ' + U.fmtTimeT(Math.round(pbR.time)) : 'PB —';
       UI.text(ctx, UI.ellipsis(ctx, L('type.' + ci.type) + ' ' + contractStars(ci, i) + ' ' + wIcon + ' · ' + pbTxt + ' · ' + contractFeatHint(ci), 352, FONT(700, 9)), px + 54, y + 34, FONT(700, 9), dim ? 'rgba(77,240,207,0.45)' : C.teal, 'left');
       UI.text(ctx, U.comma(ci.pay) + ' c', px + pw2 - 26, y + 19, FONT(700, 14.5), dim ? 'rgba(255,217,138,0.45)' : C.amberHi, 'right');
@@ -156,11 +156,11 @@
 
   // Contract board hints: difficulty stars (1-5), weather glyph and a signature feat hint.
   function contractStars(c, i) {
-    let n = 1 + Math.floor(i / 4) + (c.storm ? 2 : 0) + (c.type === 'storm' ? 1 : 0) + (c.surgeLock ? 2 : 0) + (c.dawn ? 1 : 0) + ((c.type === 'drop' || c.type === 'precision') ? 1 : 0);
+    let n = 1 + Math.floor(i / 4) + (c.storm ? 2 : 0) + (c.type === 'storm' ? 1 : 0) + (c.surgeLock ? 2 : 0) + (c.dawn ? 1 : 0) + ((c.type === 'drop' || c.type === 'precision') ? 1 : 0) + (c.finale ? 3 : 0);
     n = U.clamp(Math.round(n), 1, 5); return '★'.repeat(n) + '☆'.repeat(5 - n);
   }
   function contractFeatHint(c) {
-    const id = c.type === 'storm' ? 'storm_rider' : c.surgeLock ? 'festival_ring' : c.dawn ? 'pb_beat' : c.type === 'drop' ? 'first_light' : c.type === 'precision' ? 'greased' : c.type === 'lighthouse' ? 'bingo_land' : 'gate_runner';
+    const id = c.finale ? 'aurora_crown' : c.type === 'storm' ? 'storm_rider' : c.surgeLock ? 'festival_ring' : c.dawn ? 'pb_beat' : c.type === 'drop' ? 'first_light' : c.type === 'precision' ? 'greased' : c.type === 'lighthouse' ? 'bingo_land' : 'gate_runner';
     const ft = D.FEATS.filter(x => x.id === id)[0]; return '✦ ' + (ft ? AP.D(ft.name) : '');
   }
 
@@ -177,8 +177,8 @@
     // upgrade rows
     const T_ = id => AP.Mission.upTier(p, id);
     D.UPGRADES.forEach((u, i) => {
-      const y = 112 + i * 95, tier = T_(u.id), maxT = D.MAX_TIER || 3, maxed = tier >= maxT, cost = maxed ? 0 : AP.Mission.upCost(u, tier), can = !maxed && p.money >= cost;
-      UI.panel(ctx, 132, y, 520, 86, { r: 9, stroke: maxed ? 'rgba(77,240,207,0.55)' : tier > 0 ? 'rgba(255,179,71,0.48)' : 'rgba(255,179,71,0.28)', top: 'rgba(13,20,52,0.85)', bot: 'rgba(8,12,34,0.9)' });
+      const y = 108 + i * 88, tier = T_(u.id), maxT = D.MAX_TIER || 3, maxed = tier >= maxT, cost = maxed ? 0 : AP.Mission.upCost(u, tier), can = !maxed && p.money >= cost;
+      UI.panel(ctx, 132, y, 520, 80, { r: 9, stroke: maxed ? 'rgba(77,240,207,0.55)' : tier > 0 ? 'rgba(255,179,71,0.48)' : 'rgba(255,179,71,0.28)', top: 'rgba(13,20,52,0.85)', bot: 'rgba(8,12,34,0.9)' });
       UI.rrect(ctx, 146, y + 16, 34, 34, 8); ctx.fillStyle = tier > 0 ? 'rgba(20,80,84,0.8)' : 'rgba(70,44,14,0.75)'; ctx.fill(); ctx.strokeStyle = tier > 0 ? C.teal : C.amber; ctx.lineWidth = 1.3; ctx.stroke();
       UI.text(ctx, ({ engine: 'E', gear: 'B', deice: '❄', tanks: 'T', lamps: 'R' })[u.id] || '·', 163, y + 40, FONT(700, 18), tier > 0 ? C.teal : C.amberHi, 'center');
       UI.text(ctx, AP.D(u.name), 192, y + 26, FONT(700, 16.5), C.cream, 'left');
@@ -235,6 +235,7 @@
     UI.text(ctx, L('hg.airframe'), fx + 20, sy + 24, FONT(700, 15), C.amber, 'left');
     UI.text(ctx, L('st.flights') + ' ' + p.stats.flights + ' · ' + L('st.landings') + ' ' + p.stats.landings, fx + fw - 14, sy + 23, FONT(600, 10), C.dim, 'right');
     // --- stylised side elevation (nose left) ---
+    const livP = AP.Mission.liveryById(p.livery), swP = livP.swatch, livBody = 'rgba(' + Math.round((swP[0] * 0.72 + 0.26) * 255) + ',' + Math.round((swP[1] * 0.72 + 0.26) * 255) + ',' + Math.round((swP[2] * 0.72 + 0.26) * 255) + ',0.96)';
     const ax = fx + 126, ay = sy + 92;
     ctx.save();
     // hangar bay glow behind the aircraft
@@ -247,7 +248,7 @@
       ctx.restore();
     }
     // fuselage
-    UI.rrect(ctx, ax - 62, ay - 12, 126, 26, 12); ctx.fillStyle = up.tanks ? 'rgba(238,232,216,0.96)' : 'rgba(214,212,206,0.86)'; ctx.fill();
+    UI.rrect(ctx, ax - 62, ay - 12, 126, 26, 12); ctx.fillStyle = livBody; ctx.fill();
     ctx.fillStyle = 'rgba(255,179,71,0.92)'; ctx.fillRect(ax - 54, ay + 1, 114, 4);
     // belly tanks
     if (up.tanks) {
@@ -256,7 +257,7 @@
     }
     // wing + leading edge boots
     ctx.beginPath(); ctx.moveTo(ax - 28, ay + 2); ctx.lineTo(ax + 30, ay - 2); ctx.lineTo(ax + 42, ay + 8); ctx.lineTo(ax - 36, ay + 10); ctx.closePath();
-    ctx.fillStyle = up.deice ? 'rgba(180,246,238,0.92)' : 'rgba(198,204,216,0.8)'; ctx.fill();
+    ctx.fillStyle = livBody; ctx.fill();
     ctx.strokeStyle = up.deice ? C.teal : 'rgba(120,130,155,0.8)'; ctx.lineWidth = up.deice ? 2.6 : 1.2; ctx.beginPath(); ctx.moveTo(ax - 36, ay + 10); ctx.lineTo(ax + 42, ay + 8); ctx.stroke();
     // tail fin + stabiliser
     ctx.beginPath(); ctx.moveTo(ax + 46, ay - 8); ctx.lineTo(ax + 60, ay - 36); ctx.lineTo(ax + 72, ay - 36); ctx.lineTo(ax + 68, ay - 8); ctx.closePath(); ctx.fillStyle = 'rgba(20,150,160,0.95)'; ctx.fill();
@@ -304,6 +305,20 @@
       UI.text(ctx, Math.round(b[1] * 100) + '%', bx0 + bw, yy, FONT(700, 10.5), b[1] >= 0.99 ? C.amberHi : C.cream, 'right');
       UI.bar(ctx, bx0, yy + 4, bw, 6, b[1], b[2]);
     });
+    // livery picker: six swatches (free / credits / feat unlocks), selected one outlined in teal
+    UI.panel(ctx, 132, 548, 520, 52, { r: 9, stroke: 'rgba(255,179,71,0.3)', top: 'rgba(13,20,52,0.85)', bot: 'rgba(8,12,34,0.9)' });
+    UI.text(ctx, L('hg.livery'), 142, 565, FONT(700, 9.5), C.teal, 'left');
+    UI.text(ctx, AP.D(AP.Mission.liveryById(p.livery).name), 142, 585, FONT(700, 11), C.amberHi, 'left');
+    (D.LIVERIES || []).forEach((lv, li) => {
+      const lx = 250 + li * 66, ly = 556, lw = 60, lh = 36, unl = AP.Mission.liveryUnlocked(p, lv), sel = p.livery === lv.id, hov = UI.hx >= lx && UI.hx <= lx + lw && UI.hy >= ly && UI.hy <= ly + lh, sw = lv.swatch, u = lv.unlock || {};
+      UI.hot.push({ id: 'livery:' + lv.id, x: lx, y: ly, w: lw, h: lh });
+      const sr = Math.round(sw[0] * 255), sg = Math.round(sw[1] * 255), sb = Math.round(sw[2] * 255);
+      UI.rrect(ctx, lx, ly, lw, lh, 6); ctx.fillStyle = 'rgb(' + Math.round(sr * 0.26 + 8) + ',' + Math.round(sg * 0.26 + 10) + ',' + Math.round(sb * 0.26 + 22) + ')'; ctx.fill();
+      ctx.fillStyle = 'rgb(' + sr + ',' + sg + ',' + sb + ')'; UI.rrect(ctx, lx + 5, ly + 5, lw - 10, 5, 2.5); ctx.fill();
+      ctx.strokeStyle = sel ? C.teal : hov ? C.amberHi : 'rgba(255,255,255,0.18)'; ctx.lineWidth = sel ? 2 : 1; UI.rrect(ctx, lx, ly, lw, lh, 6); ctx.stroke();
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(lv.name), lw - 6, FONT(700, 7.4)), lx + lw / 2, ly + 21, FONT(700, 7.4), sel ? C.teal : 'rgba(235,240,250,0.88)', 'center');
+      UI.text(ctx, sel ? '✓' : unl ? 'EQ' : (u.cost ? U.comma(u.cost) : 'LOCK'), lx + lw / 2, ly + 31.5, FONT(700, 7.2), sel ? C.teal : unl ? C.dim : (u.cost ? C.amberHi : C.red), 'center');
+    });
     UI.button(ctx, 'back', 132, 606, 330, 44, L('hg.back'), { fs: 14 });
   };
 
@@ -340,7 +355,7 @@
     UI.bar(ctx, 164, 558, 328, 8, totC ? doneN / totC : 0, C.amber);
     // right: feat grid (2 columns x 10 compact rows) with per-feat progress bars
     UI.text(ctx, L('ft.list'), 538, 146, FONT(700, 11.5), C.teal, 'left');
-    const cw = 306, ch = 42, gx = 8, gy = 3, x0 = 538, y0 = 152;
+    const cw = 306, ch = 42, gx = 8, gy = 3, x0 = 538, y0 = 150;
     const stormTot = D.CONTRACTS.filter(c => c.type === 'storm').length;
     D.FEATS.forEach((f, i) => {
       const col = i % 2, row = Math.floor(i / 2), x = x0 + col * (cw + gx), y = y0 + row * (ch + gy), un = p.feats.indexOf(f.id) >= 0;
@@ -427,24 +442,24 @@
     UI.text(ctx, L('lt.title'), 114, 70, FONT(700, 25), C.amber, 'left');
     UI.text(ctx, L('lt.sub', { n: got, t: D.CONTRACTS.length }), 1196, 66, FONT(700, 12.5), C.teal, 'right');
     ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(78, 88, 1124, 1);
-    const cw = 360, ch = 126, gx = 16, gy = 12, x0 = 80, y0 = 104;
+    const cw = 270, ch = 124, gx = 12, gy = 11, x0 = 80, y0 = 102;
     D.CONTRACTS.forEach((c, i) => {
-      const col = i % 3, row = Math.floor(i / 3), x = x0 + col * (cw + gx), y = y0 + row * (ch + gy), lt = D.LETTERS[i], has = doneIds.indexOf(c.id) >= 0;
+      const col = i % 4, row = Math.floor(i / 4), x = x0 + col * (cw + gx), y = y0 + row * (ch + gy), lt = D.LETTERS[i], has = doneIds.indexOf(c.id) >= 0;
       UI.rrect(ctx, x, y, cw, ch, 10); ctx.fillStyle = has ? 'rgba(20,26,52,0.94)' : 'rgba(10,14,34,0.78)'; ctx.fill();
       ctx.strokeStyle = has ? 'rgba(255,179,71,0.45)' : 'rgba(255,255,255,0.08)'; ctx.lineWidth = has ? 1.4 : 1; ctx.stroke();
       // wax seal emblem
-      ctx.beginPath(); ctx.arc(x + 26, y + 26, 13, 0, 6.2832); ctx.fillStyle = has ? '#b3261e' : 'rgba(80,84,104,0.5)'; ctx.fill();
-      ctx.strokeStyle = has ? 'rgba(255,200,180,0.55)' : 'rgba(160,170,195,0.3)'; ctx.lineWidth = 1.4; ctx.stroke();
-      UI.text(ctx, has ? '✉' : '?', x + 26, y + 31, FONT(700, 13), has ? '#ffe6dc' : 'rgba(200,206,224,0.5)', 'center');
+      ctx.beginPath(); ctx.arc(x + 22, y + 22, 11, 0, 6.2832); ctx.fillStyle = has ? '#b3261e' : 'rgba(80,84,104,0.5)'; ctx.fill();
+      ctx.strokeStyle = has ? 'rgba(255,200,180,0.55)' : 'rgba(160,170,195,0.3)'; ctx.lineWidth = 1.3; ctx.stroke();
+      UI.text(ctx, has ? '✉' : '?', x + 22, y + 26.5, FONT(700, 11.5), has ? '#ffe6dc' : 'rgba(200,206,224,0.5)', 'center');
       if (has) {
-        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.title), cw - 70, FONT(700, 13.5)), x + 48, y + 24, FONT(700, 13.5), C.amberHi, 'left');
-        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.from) + ' → ' + AP.D(lt.to), cw - 24, FONT(600, 9.6)), x + 14, y + 46, FONT(600, 9.6), C.teal, 'left');
-        UI.wrap(ctx, AP.D(lt.story), x + 14, y + 60, cw - 28, FONT(600, 10, 'b'), 'rgba(220,228,244,0.86)', 12, 2);
-        UI.wrap(ctx, AP.D(lt.thanks), x + 14, y + 86, cw - 28, FONT(600, 9.8, 'b'), 'rgba(255,214,160,0.86)', 11.8, 2);
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.title), cw - 60, FONT(700, 12)), x + 40, y + 20, FONT(700, 12), C.amberHi, 'left');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.from) + ' → ' + AP.D(lt.to), cw - 24, FONT(600, 8.6)), x + 12, y + 40, FONT(600, 8.6), C.teal, 'left');
+        UI.wrap(ctx, AP.D(lt.story), x + 12, y + 54, cw - 24, FONT(600, 9.2, 'b'), 'rgba(220,228,244,0.86)', 11, 3);
+        UI.wrap(ctx, AP.D(lt.thanks), x + 12, y + 88, cw - 24, FONT(600, 9, 'b'), 'rgba(255,214,160,0.86)', 10.8, 3);
       } else {
-        UI.text(ctx, L('lt.locked'), x + 48, y + 16, FONT(700, 13.5), 'rgba(200,208,230,0.55)', 'left');
-        UI.text(ctx, String(i + 1).padStart(2, '0') + ' · ' + L('type.' + c.type), x + 48, y + 34, FONT(700, 9.6), 'rgba(77,240,207,0.5)', 'left');
-        UI.wrap(ctx, L('lt.lockedHint', { name: AP.D(c.name) }), x + 14, y + 60, cw - 28, FONT(600, 10, 'b'), 'rgba(170,182,208,0.62)', 12.5, 3);
+        UI.text(ctx, L('lt.locked'), x + 40, y + 14, FONT(700, 12), 'rgba(200,208,230,0.55)', 'left');
+        UI.text(ctx, String(i + 1).padStart(2, '0') + ' · ' + L('type.' + c.type), x + 40, y + 31, FONT(700, 8.8), 'rgba(77,240,207,0.5)', 'left');
+        UI.wrap(ctx, L('lt.lockedHint', { name: AP.D(c.name) }), x + 12, y + 54, cw - 24, FONT(600, 9.4, 'b'), 'rgba(170,182,208,0.62)', 12, 3);
       }
     });
     UI.button(ctx, 'back', 80, 634, 260, 42, L('lt.back'), { fs: 13 });
@@ -623,7 +638,7 @@
     UI.panel(ctx, 834, 252, 302, 344, { r: 11 });
     UI.text(ctx, L('lb.records'), 850, 276, FONT(700, 12), C.amber, 'left');
     D.CONTRACTS.forEach((ci, i) => {
-      const col = i % 2, row = Math.floor(i / 2), x = 850 + col * 144, y = 296 + row * 48, rec = p.pb && p.pb[ci.id];
+      const col = i % 2, row = Math.floor(i / 2), x = 850 + col * 144, y = 294 + row * 42, rec = p.pb && p.pb[ci.id];
       UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 132, FONT(700, 9.6)), x, y, FONT(700, 9.6), rec ? C.cream : 'rgba(190,200,225,0.6)', 'left');
       UI.text(ctx, rec ? U.fmtTimeT(Math.round(rec.time)) + ' · ' + (rec.grade || '—') : '—', x, y + 15, FONT(700, 11.5), rec ? C.teal : C.dim, 'left');
     });

@@ -179,6 +179,14 @@
       desc: { en: 'The sky is locked at surge peak: five gates that only count while the aurora is blazing. Ride the cascade — every gate pays a surge bonus.',
         zh: '天空锁定在涌动峰值：五道闸门仅在极光炽烈时才算数。乘上涌动链——每一道闸门都附带涌动奖励。' }
     }
+,
+    {
+      id: 'aurora-crown', type: 'finale', finale: true, from: 'kestrel', to: 'haven', gates: 4, drops: [{ t: 0.34, x: 1780, z: 940, }, { t: 0.72, x: 1050, z: 3520 }],
+      pay: 1500, par: 380, cargo: 280, wind: { dir: 260, kt: 10 }, bend: -360, storm: { x: -300, z: 1400, r: 1500, intensity: 0.75, drift: [0.8, -0.6] }, surgeLock: 0.9,
+      name: { en: 'Aurora Crown', zh: '极光之冠' },
+      desc: { en: 'The finale: a long mail run under a locked aurora surge — storm cells, a drifting front, VESPER on your wing and two drops before a graded landing at Havenport.',
+        zh: '终章：锁定极光涌动下的长途邮路——风暴单体、漂移锋面、并肩的暮星号，两次空投后降落港湾镇接受评级。' }
+    }
   ];
 
   // ---- Flight School: five guided in-flight lessons (reusing contracts as sandboxes; steps tick off live) ----
@@ -238,6 +246,10 @@
     { title: { en: 'The Cascade Confession', zh: '涌动链上的告白' }, from: { en: 'A shy lighthouse apprentice', zh: '腼腆的灯塔学徒' }, to: { en: 'The Drift Atoll baker', zh: '浮冰环礁的面包师' },
       story: { en: 'Written by aurora light while the whole sky burned green and violet over the gates.', zh: '是在整片天空被光环染成绿紫时，借着极光写下的。' },
       thanks: { en: '“The answer is yes. And yes, she said yes under the same lights.”', zh: '“答案是愿意。对，她也在同一片极光下说了愿意。”' } }
+,
+    { title: { en: 'The Crown Seal', zh: '王冠火漆印' }, from: { en: 'The Coast Postmasters', zh: '海岸各岛邮政所长' }, to: { en: 'Every pilot of the night mail', zh: '每一位夜航邮机飞行员' },
+      story: { en: 'A hand-pressed amber seal and a single line: “For the one who flew the whole coast before dawn.”', zh: '一枚手工压制的琥珀色火漆印，只写了一行字：“献给在破晓前飞完整条海岸的人。”' },
+      thanks: { en: '“The Crown stays with the crew who threaded storm, festival and rival alike. Thank you, Wren too.”', zh: '“这顶王冠属于穿越风暴、庆典与对手的机组。也谢谢你，Wren。”' } }
   ];
 
   // ---- Hangar refits (single-purchase upgrades) ----
@@ -278,7 +290,8 @@
     { id: 'whiteout_surv', name: { en: 'Whiteout Survivor', zh: '白障幸存者' }, desc: { en: 'Fly safely through an aurora whiteout event.', zh: '安全飞越一次极光白障事件。' } },
     { id: 'tier_master', name: { en: 'Master Mechanic', zh: '首席机械师' }, desc: { en: 'Fully upgrade any line to Tier III.', zh: '将任意一条改装线升到 III 级。' } },
     { id: 'rival_crush', name: { en: 'Vesper Demolition', zh: '完胜暮星' }, desc: { en: 'Beat VESPER to touchdown by 15 seconds or more.', zh: '领先暮星号 15 秒以上完成着陆。' } },
-    { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all twelve contracts of the Aurora Post career.', zh: '完成极光邮政的全部十二份合同。' } }
+    { id: 'aurora_crown', name: { en: 'Aurora Crown', zh: '极光之冠' }, desc: { en: 'Complete the Aurora Crown finale contract with a runway landing.', zh: '以跑道着陆完成终章合同“极光之冠”。' } },
+    { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all thirteen contracts of the Aurora Post career.', zh: '完成极光邮政的全部十三份合同。' } }
   ];
   D.RANKS = [
     { xp: 0, name: { en: 'Cadet', zh: '见习飞行员' } },
@@ -286,6 +299,16 @@
     { xp: 1700, name: { en: 'Night Pilot', zh: '夜航飞行员' } },
     { xp: 3400, name: { en: 'Aurora Captain', zh: '极光机长' } },
     { xp: 6500, name: { en: 'Coast Legend', zh: '海岸传奇' } }
+  ];
+
+  // ---- Liveries: 6 pilot-selected paint schemes (free / credits / feat unlocks) ----
+  D.LIVERIES = [
+    { id: 'classic_red', name: { en: 'Classic Red', zh: '经典红' }, desc: { en: 'The original airmail crimson.', zh: '最初的航空邮递绯红涂装。' }, tint: [1.18, 0.46, 0.40], accent: '#ff7a66', swatch: [0.86, 0.30, 0.26], unlock: { free: true } },
+    { id: 'aurora_teal', name: { en: 'Aurora Teal', zh: '极光青' }, desc: { en: 'Polished teal that catches the northern lights.', zh: '映着北极光的抛光青绿机身。' }, tint: [0.42, 1.12, 1.02], accent: '#4df0cf', swatch: [0.16, 0.72, 0.64], unlock: { cost: 220 } },
+    { id: 'midnight_violet', name: { en: 'Midnight Violet', zh: '午夜紫' }, desc: { en: 'Deep violet for the quiet hours.', zh: '属于寂静深夜的深紫涂装。' }, tint: [0.58, 0.52, 1.30], accent: '#b79cff', swatch: [0.38, 0.30, 0.78], unlock: { feat: 'vesper' } },
+    { id: 'rescue_orange', name: { en: 'Rescue Orange', zh: '救援橙' }, desc: { en: 'High-visibility orange for night rescue runs.', zh: '夜航救援任务的高可视橙色。' }, tint: [1.28, 0.76, 0.36], accent: '#ff9a3c', swatch: [0.92, 0.46, 0.14], unlock: { cost: 260 } },
+    { id: 'polar_white', name: { en: 'Polar White', zh: '极地白' }, desc: { en: 'Ice-white skin for the frozen coast.', zh: '冰雪海岸的极地白涂装。' }, tint: [0.94, 1.04, 1.18], accent: '#cfe8ff', swatch: [0.80, 0.88, 0.96], unlock: { feat: 'school_grad' } },
+    { id: 'festival_gold', name: { en: 'Festival Gold', zh: '庆典金' }, desc: { en: 'Golden anniversary livery of the harbour festival.', zh: '海港庆典的金色纪念涂装。' }, tint: [1.22, 0.98, 0.44], accent: '#ffd15c', swatch: [0.96, 0.72, 0.20], unlock: { feat: 'festival_ring' } }
   ];
 
   // ---- Difficulty scaling (Settings): wind multiplier, icing multiplier, seeded emergency count, pay multiplier ----

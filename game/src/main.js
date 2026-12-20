@@ -126,6 +126,7 @@
     else if (id.indexOf('lessonsel:') === 0) { G.profile.schoolSel = parseInt(id.slice(10), 10); AP.Audio.blip('click'); }
     else if (id === 'settings') { G.state = 'settings'; AP.Audio.blip('click'); }
     else if (id === 'logbook') { G.state = 'logbook'; AP.Audio.blip('click'); }
+    else if (id.indexOf('livery:') === 0) { const res = AP.Mission.selectLivery(G, id.slice(7)); if (res.ok) { if (!G.noSave) AP.Mission.saveProfile(G.profile); AP.Audio.blip('ring'); } else AP.Audio.blip('warn', 1); }
     else if (id === 'dailygo') { const d = G.daily || AP.Mission.dailyFor(AP.Mission.todayStr()); G.profile.selected = d.idx; AP.Audio.blip('click'); if (AP.Mission.unlocked(G.profile, d.idx)) startSelected(); else gotoTitle(); }
     else if (id.indexOf('set:') === 0) {
       const s = G.profile.settings, k = id.slice(4), keys = ['calm', 'standard', 'storm'], scales = D.HUD_SCALES;
@@ -385,7 +386,7 @@
   }
   function buildScene(dt) {
     const st = G.state, f = G.flight;
-    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0 };
+    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
     if (st === 'debrief') scene.surge = 0.92;
@@ -460,6 +461,7 @@
   // ---------------- Staged screenshot scenes ----------------
   function stageShot(kind) {
     G.shotStaged = true; G.fxOverride = null; G.stageKind = kind;
+    if (G.profile && (kind === 'title' || kind === 'flight' || kind === 'landing' || kind === 'cockpit')) { G.profile.livery = 'festival_gold'; if (G.profile.feats.indexOf('festival_ring') < 0) G.profile.feats.push('festival_ring'); }
     if (kind === 'title') {
       AP.Mission.stageTitle(G); G.state = 'title'; G.profile.selected = 0;
       G.camRig = null; updateCamera(0);

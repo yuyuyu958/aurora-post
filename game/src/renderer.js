@@ -21,6 +21,7 @@
     [860, 3330, 56, 0.99, 1.0, 0.62, 0.28, 1090, 3140, 1.05], [2985, -2170, 48, 1.70, 0.48, 0.82, 1.0, 3040, -1900, 1.55]
   ];
   const Q = { solid: [], add: [] };
+  const LIVERY_TINTS = { classic_red: [1.18, 0.46, 0.40], aurora_teal: [0.42, 1.12, 1.02], midnight_violet: [0.58, 0.52, 1.30], rescue_orange: [1.28, 0.76, 0.36], polar_white: [0.94, 1.04, 1.18], festival_gold: [1.22, 0.98, 0.44] };
   const SHALLOW_BUF = new Float32Array(24); // reused every frame for the sea uniform (no per-frame allocation)
   const CC_SCRATCH = [];                    // reused cloud sort records for collectSprites
   let ICE_FLOES = [];                       // sparse ice-floe sparkle points around the shallows (built once in buildWeatherData)
@@ -659,7 +660,8 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const Wp = AP.World.plane;
     const M0 = M.orientation([pl.x, pl.y, pl.z], pl.yaw, pl.pitch, pl.roll);
     pl._M = M0;
-    const part = (name, model) => { if (Q.plane[name]) drawLit(Q.plane[name], model || M0, tint || null); };
+    const livTint = !tint && scene && scene.livery ? LIVERY_TINTS[scene.livery] : null; // player livery (ghosts pass their own tint)
+    const part = (name, model) => { if (Q.plane[name]) drawLit(Q.plane[name], model || M0, tint || livTint || null); };
     if (scene.viewMode === 'cockpit') {
       // pilot's-seat view: only the nose deck is drawn outside the windshield (the HUD paints canopy pillars and
       // prop-blur arcs; the rest of the airframe would sit inside the camera and render as huge lit slabs)
