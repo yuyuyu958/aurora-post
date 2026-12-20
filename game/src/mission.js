@@ -16,7 +16,7 @@
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0,
       upgrades: { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 },
       settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {},
-      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0 }, lang: 'en', sound: true
+      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, lang: 'en', sound: true
     };
   };
   // Upgrade tiers: accept legacy booleans (true -> tier 1) and clamp to 0..3.
@@ -31,8 +31,33 @@
     if (!p.settings) p.settings = Object.assign({}, D.SETTINGS_DEFAULT);
     else { const d = D.SETTINGS_DEFAULT; for (const k in d) if (p.settings[k] === undefined) p.settings[k] = d[k]; }
     if (!p.pb) p.pb = {};
+    if (!p.stats) p.stats = {};
+    const st = p.stats, defs = { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0 };
+    for (const k in defs) if (st[k] === undefined) st[k] = defs[k];
+    if (!st.grades) st.grades = { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 };
+    else ['A+', 'A', 'B', 'C', 'D', 'F'].forEach(g => { if (st.grades[g] === undefined) st.grades[g] = 0; });
     return p.settings;
   };
+  // Daily seeded contract (date string -> deterministic index/seed, identical for every pilot that day)
+  MS.todayStr = function (dt) { const d = dt || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  MS.dailyFor = function (dateStr) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < dateStr.length; i++) { h ^= dateStr.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return { date: dateStr, seed: h, idx: h % D.CONTRACTS.length };
+  };
+  // Drifting storm cells: two seeded cells per contract (deterministic closed-form drift -> sim-safe)
+  MS.cellsFor = function (idx) {
+    const r = U.rng(3300 + idx * 97), route = MS.buildRoute(D.CONTRACTS[idx], idx), cells = [];
+    for (let k = 0; k < 2; k++) {
+      const q = route.curve(0.36 + k * 0.28);
+      let ax = q.x + (r() - 0.5) * 1500, az = q.z + (r() - 0.5) * 1500;
+      if (idx === 0 && k === 0) { ax = 1910; az = 250; } // contract 0: a cell sits ahead-right of the departure corridor (staged flight + live threading)
+      const ax2 = ax + (r() - 0.5) * 1500, az2 = az + (r() - 0.5) * 1500;
+      cells.push({ ax, az, ax2, az2, r: 400 + r() * 170, intensity: 0.46 + r() * 0.24, sp: 0.030 + r() * 0.018, ph: r() * 6.28 });
+    }
+    return cells;
+  };
+  MS.cellAt = function (cell, t) { const k = 0.5 + 0.5 * Math.sin(t * cell.sp + cell.ph); return { x: U.lerp(cell.ax, cell.ax2, k), z: U.lerp(cell.az, cell.az2, k) }; };
   MS.diff = function (G) { return D.DIFFICULTY[(G.profile.settings && G.profile.settings.difficulty) || 'standard'] || D.DIFFICULTY.standard; };
   MS.loadProfile = function () {
     try {
@@ -237,7 +262,7 @@
     };
     G.mission = M; G.flight.landingLight = true; G.lesson = null; G.freeFlight = false;
     M.diff = MS.diff(G); M.lampsTier = MS.upTier(G.profile, 'lamps');
-    M.festivalRings = 0; M.festivalUp = false;
+    M.festivalRings = 0; M.festivalUp = false; M.cells = MS.cellsFor(idx); M.cellState = { inCell: false, threadT: 0, threads: 0 }; M.effStorm = null;
     M.rival = buildRival(c, idx, route); M.rival.pos = rivalPosAt(M.rival, 0);
     if (M.emgOn) {
       const er = U.rng(9100 + idx * 131), order = ['sputter', 'birds', 'whiteout'], rot = idx % 3;
@@ -444,8 +469,25 @@
     }
     const emgPow = (M.emg && M.emg.type === 'sputter') ? (0.52 + 0.16 * Math.sin(M.time * 21)) : 1;
     const wMul = M.diff ? M.diff.wind : 1, iMul = M.diff ? M.diff.ice : 1;
-    F.update(f, inp, dt, { wind: { dir: c.wind.dir, kt: c.wind.kt * wMul }, storm: M.storm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul });
+    // weather radar storm cells: pick whichever drifting cell / moving front grips the aircraft most strongly
+    let effStorm = M.storm || null, effBest = 0;
+    if (M.storm) { const d0 = Math.hypot(f.x - M.storm.x, f.z - M.storm.z); effBest = (1 - U.smooth(M.storm.r * 0.52, M.storm.r * 1.04, d0)) * M.storm.intensity; }
+    if (M.cells) for (let ci = 0; ci < M.cells.length; ci++) { const cell = M.cells[ci], cp = MS.cellAt(cell, M.time), dc = Math.hypot(f.x - cp.x, f.z - cp.z), inf = (1 - U.smooth(cell.r * 0.52, cell.r * 1.04, dc)) * cell.intensity; if (inf > effBest) { effBest = inf; effStorm = { x: cp.x, z: cp.z, r: cell.r, intensity: cell.intensity }; } }
+    M.effStorm = effStorm;
+    F.update(f, inp, dt, { wind: { dir: c.wind.dir, kt: c.wind.kt * wMul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul });
     updateRivalAndEmg(G, M, f, c, dt);
+    // storm-cell entry warnings + storm threading bonus tracking (inside any front/cell for >= 1.2 s)
+    if (M.cellState && !M.free && !M.lesson && !f.crashed) {
+      const cs = M.cellState, inn = f.inStorm || 0;
+      if (inn > 0.12) {
+        cs.threadT += dt;
+        if (!cs.inCell) { cs.inCell = true; MS.radio(G, 'radio.cellIn', {}); MS.event(M, 'warn', 'ev.cellIn', {}); G.toast('warn'); }
+      } else {
+        if (cs.inCell) { cs.inCell = false; MS.radio(G, 'radio.cellOut', {}); MS.event(M, 'good', 'ev.cellOut', {}); }
+        if (cs.threadT >= 1.2) { cs.threads++; MS.event(M, 'good', 'ev.stormThread', { n: cs.threads }); MS.radio(G, 'radio.cellThread', { n: cs.threads }); }
+        cs.threadT = 0;
+      }
+    }
     if (M.free) {
       // sandbox: never finalize; reset on crash and relaunch after a 4 s stop on the ground
       if (f.crashed) { MS.startFree(G); return; }
@@ -595,7 +637,8 @@
   MS.finalize = function (G) {
     const M = G.mission, f = G.flight, c = G.contract, p = G.profile;
     if (M.phase === 'done' && G.report) return G.report;
-    M.phase = 'done';
+    M.phase = 'done'; MS.ensureSettings(p);
+    const stormThreads = M.cellState ? (M.cellState.threads || 0) : 0;
     const crashed = !!f.crashed, td = f.touchdown, landed = !!f.landed;
     const totalGates = M.totalGates, ringsHit = M.ringsHit, cleanGates = ringsHit === totalGates && M.missCount === 0;
     const dropNeeded = M.dropNeeded, dropOk = M.dropsOk >= dropNeeded;
@@ -614,6 +657,7 @@
       if (beatRival) lines.push({ key: 'pay.rival', amt: Math.round(base * 0.08), args: { t: U.fmtTimeT(rivalTime) } });
       if (ringsHit > 0) lines.push({ key: 'pay.gates', amt: Math.round(base * ((cleanGates ? 0.02 : 0.01) + 0.01 * (M.lampsTier || 0)) * ringsHit), args: { n: ringsHit, t: totalGates } });
       if (M.surgeGates > 0) { M.surgeBonus = Math.round(base * 0.02 * M.surgeGates); lines.push({ key: 'pay.surge', amt: M.surgeBonus, args: { n: M.surgeGates } }); }
+      if (stormThreads > 0) lines.push({ key: 'pay.stormThread', amt: Math.round(base * 0.03 * stormThreads), args: { n: stormThreads } });
       if (landed && td && td.gustBonus > 0.05) lines.push({ key: 'pay.gust', amt: Math.round(base * 0.03 * td.gustBonus), args: { x: Math.round(td.xwindKt || 0), g: Math.round(td.gustKt || 0) } });
       if (M.festivalRings > 0) lines.push({ key: 'pay.festival', amt: Math.round(base * 0.015 * M.festivalRings), args: { n: M.festivalRings } });
       if (dropNeeded > 0 && dropOk) lines.push({ key: 'pay.drop', amt: Math.round(base * (0.03 + 0.018 * M.dropsBull)) });
@@ -666,6 +710,10 @@
         p.unlocked = Math.max(p.unlocked, Math.min(D.CONTRACTS.length, G.contractIdx + 2));
       }
       p.stats.pay += total; p.money += total;
+      const st_ = p.stats; st_.gates = (st_.gates || 0) + ringsHit; st_.drops = (st_.drops || 0) + (M.dropsOk || 0);
+      if (beatRival) st_.rivalWins = (st_.rivalWins || 0) + 1;
+      st_.bestScore = Math.max(st_.bestScore || 0, score);
+      if (onRunway && td && st_.grades && st_.grades[td.grade] !== undefined) st_.grades[td.grade]++;
       p.damage = crashed ? Math.max(70, Math.min(100, f.damage || 100)) : Math.min(100, f.damage);
       const grant = (id, ok) => { if (ok && p.feats.indexOf(id) < 0) { p.feats.push(id); newFeats.push(id); } };
       grant('first_light', onRunway);
@@ -714,6 +762,7 @@
       rival: { time: rivalTime, beat: beatRival, gap: M.time - rivalTime },
       letter: D.LETTERS[G.contractIdx] || D.LETTERS[0],
       pb: { time: pbBest, prev: pbOld ? pbOld.time : undefined, delta: pbDelta, isNew: pbNew },
+      stormThreads, daily: (G.daily && G.daily.idx === G.contractIdx) ? { date: G.daily.date, seed: G.daily.seed, idx: G.daily.idx } : null,
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
     };
     G.report = report; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
@@ -766,6 +815,7 @@
     M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
     G.radio = [{ key: 'radio.rivalStart', args: {}, t: 66 }, { key: 'radio.surgeUp', args: {}, t: 112 }, { key: 'radio.festival', args: {}, t: 150 }];
     M.surgeGates = 1; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 2; // staged at t=168 s on the surge crest: harbour festival under way
+    if (M.cellState) { M.cellState.threads = 1; M.cellState.inCell = false; }
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
     const r1 = M.items[1];
     r1.x = f.x + fwd[0] * 268 + right[0] * 17; r1.z = f.z + fwd[1] * 268 + right[1] * 17; r1.y = f.y + 8.5; r1.nx = fwd[0]; r1.nz = fwd[1];
@@ -859,8 +909,9 @@
       { key: 'pay.rival', amt: 24, args: { t: '05:04' } },
       { key: 'pay.gates', amt: 48, args: { n: totalGates, t: totalGates } },
       { key: 'pay.surge', amt: 19, args: { n: 2 } },
+      { key: 'pay.stormThread', amt: 14, args: { n: 1 } },
       { key: 'pay.gust', amt: 9, args: { x: 9, g: 15 } },
-      { key: 'pay.fuel', amt: -103, args: {} }
+      { key: 'pay.fuel', amt: -117, args: {} }
     ];
     const report = {
       contractIdx: idx, c, time: T_, par: c.par, grade: 'A', score: 86, pts, max: maxPts, td, events, samples,
@@ -870,7 +921,7 @@
       rankBefore: 0, rankAfter: 0, rankUp: false, cleanGates: true, ringsHit: totalGates, totalGates, dropsOk: 0, dropNeeded: 0,
       diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, gustPeak: 15,
       rival: { time: 304, beat: true, gap: -12 }, letter: D.LETTERS[0],
-      pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
+      pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) {
       G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper']; G.profile.unlocked = 4;

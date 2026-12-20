@@ -78,6 +78,7 @@
     ctx.beginPath(); ctx.arc(70, 309, 4.5, 0, 6.2832); ctx.fillStyle = C.teal; ctx.fill();
     UI.text(ctx, pillTxt, 82, 314, FONT(700, 13), C.cream, 'left');
     UI.button(ctx, 'settings', 52 + pw + 12, 292, 136, 34, L('setBtn'), { fs: 11.5 });
+    UI.button(ctx, 'logbook', 52 + pw + 12 + 136 + 8, 292, 124, 34, L('lbBtn'), { fs: 11.5 });
     // call to action
     const breathe = 0.72 + 0.28 * Math.sin(t * 3.2);
     ctx.save(); ctx.globalAlpha = breathe;
@@ -95,6 +96,7 @@
     let chx = px + 18;
     chx += UI.chip(ctx, chx, py + 54, L('type.' + c.type), C.teal, { fs: 11.5 }) + 8;
     chx += UI.chip(ctx, chx, py + 54, cc.thunder ? L('storm') + ' ' + Math.round(c.storm.intensity * 100) + '%' : L('clear'), cc.thunder ? C.amberHi : C.tealDim, { fs: 11.5, fill: cc.thunder ? 'rgba(90,50,12,0.55)' : 'rgba(20,60,70,0.45)' }) + 8;
+    if (g.daily && sel === g.daily.idx) chx += UI.chip(ctx, chx, py + 54, '★ ' + L('daily.badge'), C.amberHi, { fs: 11, fill: 'rgba(90,50,12,0.6)' }) + 8;
     if (done) UI.chip(ctx, px + pw2 - 84, py + 54, '✓ ' + L('done'), C.teal, { fs: 11.5, w: 70 });
     else if (!unlocked) UI.chip(ctx, px + pw2 - 92, py + 54, L('locked'), C.red, { fs: 11.5, w: 78, fill: 'rgba(80,16,26,0.55)' });
     // name & description
@@ -136,7 +138,8 @@
       UI.text(ctx, UI.ellipsis(ctx, L('type.' + ci.type) + ' ' + contractStars(ci, i) + ' ' + wIcon + ' · ' + pbTxt + ' · ' + contractFeatHint(ci), 352, FONT(700, 9)), px + 54, y + 34, FONT(700, 9), dim ? 'rgba(77,240,207,0.45)' : C.teal, 'left');
       UI.text(ctx, U.comma(ci.pay) + ' c', px + pw2 - 26, y + 19, FONT(700, 14.5), dim ? 'rgba(255,217,138,0.45)' : C.amberHi, 'right');
       const st = !ok ? L('locked') : dn ? '✓ ' + L('done') : isSel ? (AP.lang === 'zh' ? '已选中' : 'SELECTED') : (AP.lang === 'zh' ? '可执行' : 'READY');
-      UI.text(ctx, st, px + pw2 - 26, y + 34, FONT(700, 9.2), !ok ? C.red : dn ? C.teal : isSel ? C.cream : C.dim, 'right');
+      if (g.daily && g.daily.idx === i) { UI.text(ctx, '★ ' + L('daily.badge') + ' · ' + st, px + pw2 - 26, y + 34, FONT(700, 9.2), C.amberHi, 'right'); }
+      else UI.text(ctx, st, px + pw2 - 26, y + 34, FONT(700, 9.2), !ok ? C.red : dn ? C.teal : isSel ? C.cream : C.dim, 'right');
     }
     // scroll hint
     UI.text(ctx, (start > 0 ? '▲ ' : '') + (start + vis < n ? '▼' : ''), px + pw2 - 24, ly0 + vis * (rowH + gap) + 8, FONT(700, 11), C.dim, 'right');
@@ -565,6 +568,74 @@
     UI.button(ctx, 'letters', 972, 614, 220, 44, L('lettersBtn') + ' (' + doneN + '/' + n + ')', { fs: 12 });
   };
 
+  // ---------------- PILOT LOGBOOK (B key / title button): lifetime stats, grading breakdown, daily contract, records ----------------
+  S.drawLogbook = function (ctx, g) {
+    const p = g.profile, t = g.time; AP.Mission.ensureSettings(p); const st = p.stats;
+    const rk = AP.Mission.rankIndex(st.pay), cur = D.RANKS[rk], next = D.RANKS[rk + 1], daily = g.daily || AP.Mission.dailyFor(AP.Mission.todayStr()), dc = D.CONTRACTS[daily.idx];
+    ctx.fillStyle = 'rgba(4,7,20,0.80)'; ctx.fillRect(0, 0, 1280, 720);
+    UI.panel(ctx, 110, 30, 1060, 660, { r: 16, tick: true, lw: 1.5 });
+    UI.emblem(ctx, 144, 72, 17);
+    UI.text(ctx, L('lb.title'), 170, 80, FONT(700, 25), C.amber, 'left');
+    UI.text(ctx, L('lb.sub'), 1136, 76, FONT(700, 12), C.teal, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(132, 96, 1016, 1);
+    // left: rank + grading breakdown + records
+    UI.panel(ctx, 132, 110, 372, 486, { r: 12 });
+    UI.text(ctx, L('ft.rank'), 154, 138, FONT(700, 11), C.teal, 'left');
+    UI.text(ctx, AP.D(cur.name), 154, 180, FONT(700, 30), C.amberHi, 'left');
+    const prog = next ? U.sat((st.pay - cur.xp) / (next.xp - cur.xp)) : 1;
+    UI.bar(ctx, 154, 194, 328, 10, prog, C.teal);
+    UI.text(ctx, next ? U.comma(st.pay) + ' / ' + U.comma(next.xp) + ' c  ·  ' + L('ft.nextRank', { r: AP.D(next.name) }) : L('ft.max'), 154, 222, FONT(700, 11.5), C.cream, 'left');
+    UI.text(ctx, L('lb.grades'), 154, 256, FONT(700, 10.5), C.teal, 'left');
+    const gs = ['A+', 'A', 'B', 'C', 'D', 'F'], gmax = Math.max(1, Math.max.apply(null, gs.map(k => (st.grades && st.grades[k]) || 0)));
+    gs.forEach((k, i) => {
+      const yy = 278 + i * 23, n = (st.grades && st.grades[k]) || 0;
+      UI.text(ctx, k, 154, yy, FONT(700, 11.5), k === 'A+' || k === 'A' ? C.teal : k === 'B' ? C.amberHi : C.dim, 'left');
+      UI.bar(ctx, 190, yy - 8, 230, 8, n / gmax, k === 'A+' || k === 'A' ? C.teal : k === 'B' ? C.amber : k === 'F' ? C.red : C.amberHi);
+      UI.text(ctx, String(n), 492, yy, FONT(700, 11.5), C.cream, 'right');
+    });
+    UI.text(ctx, L('lb.bestScore') + ': ' + (st.bestScore || 0) + ' / 100   ·   ' + L('st.best') + ' ' + (st.bestGrade || '—'), 154, 438, FONT(700, 11.5), C.cream, 'left');
+    UI.text(ctx, L('st.pay') + ': ' + U.comma(st.pay) + ' c   ·   ' + L('lb.credits') + ': ' + U.comma(st.pay) + ' c', 154, 460, FONT(600, 11), C.dim, 'left');
+    UI.text(ctx, L('ft.routes') + ': ' + (p.done || []).length + ' / ' + D.CONTRACTS.length + '   ·   ' + L('hg.owned') + ': ' + D.UPGRADES.filter(u => AP.Mission.upTier(p, u.id) > 0).length + ' / 5', 154, 482, FONT(600, 11), C.dim, 'left');
+    UI.bar(ctx, 154, 498, 328, 8, D.UPGRADES.reduce((a, u) => a + AP.Mission.upTier(p, u.id), 0) / (D.UPGRADES.length * (D.MAX_TIER || 3)), C.amber);
+    // right: lifetime tiles (4x2)
+    const tiles = [
+      [L('st.flights'), String(st.flights)], [L('st.landings'), String(st.landings)], [L('lb.gates'), String(st.gates || 0)], [L('lb.drops'), String(st.drops || 0)],
+      [L('lb.rivalWins'), String(st.rivalWins || 0)], [L('lb.festival'), String(st.festival || 0)], [L('lb.whiteouts'), String(st.whiteouts || 0)], [L('hud.ring').replace(' {n}/{t}', ''), String((p.feats || []).length) + ' / ' + D.FEATS.length]
+    ];
+    tiles.forEach((tl, i) => {
+      const col = i % 4, row = Math.floor(i / 4), x = 520 + col * 154, y = 110 + row * 68;
+      UI.panel(ctx, x, y, 146, 58, { r: 9 });
+      UI.text(ctx, tl[0], x + 12, y + 20, FONT(700, 8.8), C.teal, 'left');
+      UI.text(ctx, tl[1], x + 12, y + 44, FONT(700, 21), C.amberHi, 'left');
+    });
+    // daily contract card
+    UI.panel(ctx, 520, 252, 300, 190, { r: 11, stroke: 'rgba(255,179,71,0.55)' });
+    ctx.save(); ctx.translate(764, 278); ctx.rotate(-0.08);
+    UI.rrect(ctx, -56, -14, 112, 28, 6); ctx.fillStyle = 'rgba(52,32,8,0.85)'; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = 1.6; ctx.stroke();
+    UI.text(ctx, '★ ' + L('daily.badge') + ' ★', 0, 3, FONT(700, 10), C.amberHi, 'center'); ctx.restore();
+    UI.text(ctx, L('lb.dailyTitle'), 536, 300, FONT(700, 11), C.teal, 'left');
+    UI.text(ctx, daily.date, 804, 300, FONT(700, 11), C.amberHi, 'right');
+    UI.text(ctx, UI.ellipsis(ctx, AP.D(dc.name), 268, FONT(700, 18)), 536, 328, FONT(700, 18), C.cream, 'left');
+    UI.text(ctx, L('type.' + dc.type) + '  ·  ' + U.comma(dc.pay) + ' c  ·  ' + U.fmtTimeT(dc.par), 536, 348, FONT(700, 10.5), C.teal, 'left');
+    UI.wrap(ctx, L('lb.dailyHint'), 536, 368, 266, FONT(600, 10.2, 'b'), 'rgba(205,216,238,0.84)', 13, 2);
+    UI.button(ctx, 'dailygo', 536, 396, 152, 32, L('lb.go'), { fs: 11.5, kind: 'primary' });
+    // records list (PB per contract, 2 cols x 6)
+    UI.panel(ctx, 834, 252, 302, 344, { r: 11 });
+    UI.text(ctx, L('lb.records'), 850, 276, FONT(700, 12), C.amber, 'left');
+    D.CONTRACTS.forEach((ci, i) => {
+      const col = i % 2, row = Math.floor(i / 2), x = 850 + col * 144, y = 296 + row * 48, rec = p.pb && p.pb[ci.id];
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 132, FONT(700, 9.6)), x, y, FONT(700, 9.6), rec ? C.cream : 'rgba(190,200,225,0.6)', 'left');
+      UI.text(ctx, rec ? U.fmtTimeT(Math.round(rec.time)) + ' · ' + (rec.grade || '—') : '—', x, y + 15, FONT(700, 11.5), rec ? C.teal : C.dim, 'left');
+    });
+    // right column lower: achievements summary + back
+    UI.panel(ctx, 520, 452, 616, 144, { r: 11 });
+    UI.text(ctx, L('ft.list') + ': ' + (p.feats || []).length + ' / ' + D.FEATS.length + '   ·   ' + L('ls.sub', { n: (p.lessons || []).length, t: D.LESSONS.length }) + '   ·   ' + L('lt.sub', { n: (p.done || []).length, t: D.CONTRACTS.length }), 536, 478, FONT(700, 12), C.amber, 'left');
+    UI.wrap(ctx, L('ps.photo'), 536, 500, 580, FONT(600, 11, 'b'), 'rgba(200,212,236,0.82)', 14.5, 2);
+    UI.button(ctx, 'back', 132, 618, 300, 44, L('lb.back'), { fs: 13 });
+    UI.button(ctx, 'letters', 444, 618, 210, 44, L('lettersBtn') + ' (' + (p.done || []).length + '/' + D.CONTRACTS.length + ')', { fs: 12 });
+    UI.text(ctx, L('lb.keys'), 678, 645, FONT(600, 11), C.dim, 'left');
+  };
+
   // ---------------- SETTINGS & ACCESSIBILITY (O key / title button) ----------------
   S.drawSettings = function (ctx, g) {
     const p = g.profile, st = AP.Mission.ensureSettings(p);
@@ -750,6 +821,12 @@
     const pbTxt = r.pb && r.pb.delta !== undefined ? '  ·  PB ' + (r.pb.delta <= 0 ? '−' : '+') + Math.abs(r.pb.delta).toFixed(1) + 's' : '';
     UI.text(ctx, (r.cleanGates ? L('db.cleanFlight') : L('hg.selected')) + pbTxt, 438, 96, FONT(700, 10.5), pbTxt && r.pb.delta <= 0 ? C.teal : r.cleanGates ? C.teal : C.dim, 'right');
     drawRouteMap(ctx, r, 40, 106, 400, 234, g.debriefT === undefined ? 9 : g.debriefT);
+    if (r.daily) {
+      ctx.save(); ctx.translate(118, 132); ctx.rotate(-0.07);
+      UI.rrect(ctx, -64, -17, 128, 34, 7); ctx.fillStyle = 'rgba(52,32,8,0.82)'; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = 2; ctx.stroke();
+      UI.rrect(ctx, -59, -12, 118, 24, 5); ctx.strokeStyle = 'rgba(255,179,71,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+      UI.text(ctx, '★ ' + L('db.daily') + ' ★', 0, 3, FONT(700, 10.5), C.amberHi, 'center'); ctx.restore();
+    }
     // map legend
     const ly = 362;
     const rlg = ctx.createLinearGradient(42, 0, 110, 0); rlg.addColorStop(0, '#3cebcd'); rlg.addColorStop(1, '#ffb347');
@@ -844,12 +921,12 @@
     UI.panel(ctx, 850, 72, 406, 338, { r: 11 });
     UI.text(ctx, L('db.pay'), 868, 96, FONT(700, 13), C.amber, 'left');
     UI.text(ctx, AP.D(c.name), 1238, 96, FONT(600, 11.5), C.dim, 'right');
-    const lines = r.lines.slice(0, 8);
+    const lines = r.lines.slice(0, 9);
     lines.forEach((ln, i) => {
-      const yy = 122 + i * 21.6, neg = ln.amt < 0, zero = ln.amt === 0;
-      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 268, FONT(600, 12.5, 'b')), 868, yy, FONT(600, 12.5, 'b'), zero ? C.dim : C.cream, 'left');
-      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, 14), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
-      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 5, 370, 1);
+      const yy = 120 + i * 19.2, neg = ln.amt < 0, zero = ln.amt === 0;
+      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 268, FONT(600, 11.8, 'b')), 868, yy, FONT(600, 11.8, 'b'), zero ? C.dim : C.cream, 'left');
+      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, 13.2), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 4.5, 370, 1);
     });
     ctx.fillStyle = 'rgba(255,179,71,0.35)'; ctx.fillRect(868, 300, 370, 1.4);
     UI.text(ctx, L('pay.total'), 868, 327, FONT(700, 12.5), C.amber, 'left');

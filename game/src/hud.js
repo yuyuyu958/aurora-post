@@ -435,6 +435,24 @@
     ctx.save(); UI.rrect(ctx, mx0, my0, mw, mh, 6); ctx.clip();
     ctx.fillStyle = '#0a1233'; ctx.fillRect(mx0, my0, mw, mh);
     ctx.globalAlpha = 0.96; ctx.drawImage(T.mapCanvas, mx0, my0, mw, mh); ctx.globalAlpha = 1;
+    // ---- weather radar layer: range rings centred on the aircraft, rotating sweep, drifting storm cells with icing tags ----
+    const [rpx, rpy] = mapXY(g, f.x, f.z, mx0, my0, mw, mh), RR = Math.max(mw, mh) * 0.62;
+    ctx.save(); ctx.strokeStyle = 'rgba(77,240,207,0.22)'; ctx.lineWidth = 1;
+    for (let k = 1; k <= 3; k++) { ctx.beginPath(); ctx.arc(rpx, rpy, RR * k / 3, 0, 6.2832); ctx.stroke(); }
+    const swA = (t * 1.5) % 6.2832, swG = ctx.createRadialGradient(rpx, rpy, 2, rpx, rpy, RR);
+    swG.addColorStop(0, 'rgba(77,240,207,0.26)'); swG.addColorStop(1, 'rgba(77,240,207,0)');
+    ctx.beginPath(); ctx.moveTo(rpx, rpy); ctx.arc(rpx, rpy, RR, swA - 0.55, swA); ctx.closePath(); ctx.fillStyle = swG; ctx.fill();
+    ctx.strokeStyle = 'rgba(120,255,225,0.55)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(rpx, rpy); ctx.lineTo(rpx + Math.cos(swA) * RR, rpy + Math.sin(swA) * RR); ctx.stroke();
+    ctx.restore();
+    // drifting storm cells (ice-blue cores + dashed icing rings + ICE tag)
+    if (M.cells && AP.Mission.cellAt) M.cells.forEach((cell, ci) => {
+      const cp = AP.Mission.cellAt(cell, M.time), [cx, cy] = mapXY(g, cp.x, cp.z, mx0, my0, mw, mh), rx = cell.r / (2 * D.MAP_HALF) * mw * 1.45, ry = cell.r / (2 * D.MAP_HALF) * mh * 1.45;
+      const cg = ctx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, rx); cg.addColorStop(0, 'rgba(96,150,235,0.52)'); cg.addColorStop(0.6, 'rgba(70,110,200,0.34)'); cg.addColorStop(1, 'rgba(70,110,200,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 6.2832); ctx.fill();
+      ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(150,225,255,0.7)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.ellipse(cx, cy, rx * 0.72, ry * 0.72, 0, 0, 6.2832); ctx.stroke(); ctx.restore();
+      UI.text(ctx, '❄', cx, cy + 3.4, AP.font(700, 9.5), 'rgba(210,245,255,0.95)', 'center');
+      if (ci === 0) UI.text(ctx, L('radar.cellTag'), cx + rx * 0.55 + 2, cy - ry * 0.55, AP.font(700, 7.5), 'rgba(170,225,255,0.85)', 'left');
+    });
     // storm front
     if (M.storm) {
       const [sx, sy] = mapXY(g, M.storm.x, M.storm.z, mx0, my0, mw, mh), rx = M.storm.r / (2 * D.MAP_HALF) * mw, ry = M.storm.r / (2 * D.MAP_HALF) * mh;
@@ -483,6 +501,15 @@
       const [ox, oy] = mapXY(g, obj.x, obj.z, mx0, my0, mw, mh);
       ctx.save(); ctx.translate(ox, oy); ctx.rotate(Math.PI / 4); ctx.fillStyle = obj.kind === 'drop' ? C.amberHi : C.teal; ctx.fillRect(-3.4, -3.4, 6.8, 6.8); ctx.restore();
     }
+    // rival ghost diamond (violet) & destination ring
+    if (M.rival && M.rivalOn !== false && M.rival.pos) {
+      const [rx2, ry2] = mapXY(g, M.rival.pos.x, M.rival.pos.z, mx0, my0, mw, mh);
+      if (rx2 > mx0 && rx2 < mx0 + mw && ry2 > my0 && ry2 < my0 + mh) { ctx.save(); ctx.translate(rx2, ry2); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#b79cff'; ctx.fillRect(-3.2, -3.2, 6.4, 6.4); ctx.strokeStyle = 'rgba(10,14,40,0.9)'; ctx.lineWidth = 1; ctx.strokeRect(-3.2, -3.2, 6.4, 6.4); ctx.restore(); }
+    }
+    if (M.destAp) { const [dx2, dy2] = mapXY(g, M.destAp.thrX, M.destAp.thrZ, mx0, my0, mw, mh); ctx.beginPath(); ctx.arc(dx2, dy2, 5.6, 0, 6.2832); ctx.strokeStyle = 'rgba(255,179,71,0.9)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    // radar status chip (IN CELL / SCAN)
+    UI.rrect(ctx, mx0 + 6, my0 + mh - 17, 52, 13, 5); ctx.fillStyle = (f.inStorm > 0.12) ? 'rgba(90,26,26,0.85)' : 'rgba(8,16,38,0.8)'; ctx.fill();
+    UI.text(ctx, f.inStorm > 0.12 ? L('radar.inStorm') : L('radar.scanning'), mx0 + 32, my0 + mh - 7.5, AP.font(700, 8), f.inStorm > 0.12 ? '#ffd0c8' : C.teal, 'center');
     // aircraft icon
     const [px, py] = mapXY(g, f.x, f.z, mx0, my0, mw, mh);
     ctx.save(); ctx.translate(px, py); ctx.rotate(f.yaw);
