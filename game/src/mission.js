@@ -79,6 +79,39 @@
   };
   MS.leagueRank = function (G) { const rows = MS.leagueTable(G); for (let i = 0; i < rows.length; i++) if (rows[i].you) return { rank: i + 1, of: rows.length, pts: rows[i].pts, rows }; return { rank: rows.length, of: rows.length, pts: 0, rows }; };
 
+  // Date-driven season (deep winter / midwinter thaw / spring light) and recurring festival calendar.
+  MS.parseDate = function (dateStr) { const p = String(dateStr || '2026-12-20').split('-'); return { y: parseInt(p[0], 10) || 2026, m: parseInt(p[1], 10) || 12, d: parseInt(p[2], 10) || 20 }; };
+  MS.seasonFor = function (dateStr) {
+    const ds = dateStr || MS.todayStr(), dt = MS.parseDate(ds);
+    const def = D.SEASONS.filter(x => x.months.indexOf(dt.m) >= 0)[0] || D.SEASONS[0];
+    return Object.assign({ dateStr: ds }, def);
+  };
+  function dayNum(y, m, d) { return Math.floor(Date.UTC(y, m - 1, d) / 86400000); }
+  function isoFromDay(n) { const dt = new Date(n * 86400000); return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dt.getUTCDate()).padStart(2, '0'); }
+  MS.festivalsFor = function (dateStr) {
+    const ds = dateStr || MS.todayStr(), p = MS.parseDate(ds), todayN = dayNum(p.y, p.m, p.d), out = [];
+    D.FESTIVALS.forEach(def => {
+      const sm = def.start[0], sd = def.start[1], em = def.end[0], ed = def.end[1];
+      // latest occurrence start on/before today (check this year, last year and next year)
+      let best = null;
+      for (let yy = p.y - 1; yy <= p.y + 1; yy++) {
+        const sN = dayNum(yy, sm, sd), eN = dayNum(yy + (em < sm || (em === sm && ed < sd) ? 1 : 0), em, ed);
+        if (sN <= todayN) { if (!best || sN > best.sN) best = { sN, eN }; }
+      }
+      let active = false, sN, eN;
+      if (best && todayN <= best.eN) { active = true; sN = best.sN; eN = best.eN; }
+      else {
+        sN = dayNum(p.y, sm, sd); if (sN <= todayN) sN = dayNum(p.y + 1, sm, sd);
+        eN = dayNum(p.y + (sN === dayNum(p.y, sm, sd) ? (em < sm || (em === sm && ed < sd) ? 1 : 0) : 1), em, ed);
+        if (eN < sN) eN = dayNum(p.y + 2, em, ed);
+      }
+      out.push({ def, active, startStr: isoFromDay(sN), endStr: isoFromDay(eN), startDay: sN, daysTo: Math.max(0, sN - todayN), contractIdx: def.contractIdx, bonusPct: def.bonusPct });
+    });
+    out.sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0) || a.startDay - b.startDay);
+    return out;
+  };
+  MS.activeFestival = function (dateStr) { const f = MS.festivalsFor(dateStr).filter(x => x.active)[0]; return f ? f.def : null; };
+
   // Drifting storm cells: two seeded cells per contract (deterministic closed-form drift -> sim-safe)
   MS.cellsFor = function (idx) {
     const r = U.rng(3300 + idx * 97), route = MS.buildRoute(D.CONTRACTS[idx], idx), cells = [];
@@ -364,6 +397,13 @@
       (M.diff.list || [0.30, 0.52, 0.74]).forEach((k, i) => M.emgPlan.push({ t: Math.round(c.par * (k + (er() - 0.5) * 0.05)), type: order[(i + rot) % 3], done: false }));
       M.emgPlan.sort((a, b) => a.t - b.t);
     }
+    // Rescue missions: occasional distress-beacon side objective on odd-numbered live contracts (never required for the route)
+    M.side = null;
+    if (opts.events && !opts.staged && (idx % 2 === 1)) {
+      const site = D.DISTRESS_SITES[Math.floor(idx / 2) % D.DISTRESS_SITES.length];
+      M.side = { active: false, done: false, failed: false, t: Math.round(c.par * 0.38), site, dropDist: 0, spawnT: 0 };
+    }
+    M.hotT = 0; M.coldT = 0; M.carbOnT = 0; M.peakEngineT = 46;
     G.radio = [];
     MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
     MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') });
@@ -576,6 +616,17 @@
     F.update(f, inp, dt, { wind: { dir: c.wind.dir + wl.dirOff, kt: c.wind.kt * wMul * wl.mul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul, heavy: M.cargoDef && M.cargoDef.heavy ? 1 : 0 });
     M.windLayer = wl.id;
     updateRivalAndEmg(G, M, f, c, dt);
+    // plane systems timers: hot/cold exposure and peak temperature feed the maintenance line & gauges
+    M.peakEngineT = Math.max(M.peakEngineT || 0, f.engineTemp || 0);
+    if (f.engineTemp > 104) M.hotT = (M.hotT || 0) + dt;
+    if (f.engineTemp < 52 && !f.carbHeat) M.coldT = (M.coldT || 0) + dt;
+    if (f.carbHeat) M.carbOnT = (M.carbOnT || 0) + dt;
+    // rescue side objective: distress beacon goes live mid-route — divert and drop supplies inside the lit zone
+    if (M.side && !M.side.active && !M.side.done && !M.side.failed && !M.free && !M.lesson && M.phase === 'route' && !f.crashed && !f.landed && M.time >= M.side.t) {
+      M.side.active = true; M.side.spawnT = M.time;
+      MS.event(M, 'warn', 'ev.distress', { ap: AP.D(M.side.site.name) });
+      MS.radio(G, 'radio.distress', { ap: AP.D(M.side.site.name) }); MS.radio(G, 'radio.wrenDistress', { ap: AP.D(M.side.site.name) }); G.toast('warn');
+    }
     // thermal columns: gentle free lift over the islands (visible shimmer + circling birds in the renderer)
     M.thermalCool = Math.max(0, (M.thermalCool || 0) - dt);
     const thNow = MS.thermalAt(f);
@@ -645,7 +696,9 @@
     // --- consumed aircraft event flags ---
     const e = f.ev;
     if (e.lift) { MS.event(M, 'good', 'ev.liftoff', { ap: AP.D(MS.apById(c.from).name) }); G.toast('ok'); e.lift = false; MS.radio(G, 'radio.wrenLift', {}); MS.morale(G, 4); }
-    if (e.overheat) { MS.event(M, 'warn', 'ev.overheat'); G.toast('warn'); e.overheat = false; }
+    if (e.overheat) { MS.event(M, 'warn', 'ev.overheat'); if (!M.flags.hotWarn) { M.flags.hotWarn = true; MS.radio(G, 'radio.wrenHot', {}); } MS.morale(G, -2); G.toast('warn'); e.overheat = false; }
+    if (e.cold) { MS.event(M, 'warn', 'ev.cold'); if (!M.flags.coldWarn) { M.flags.coldWarn = true; MS.radio(G, 'radio.wrenCold', {}); MS.morale(G, -1); } G.toast('warn'); e.cold = false; }
+    if (e.oilLow) { MS.event(M, 'warn', 'ev.oilLow'); if (!M.flags.oilWarn) { M.flags.oilWarn = true; MS.radio(G, 'radio.wrenOil', {}); MS.morale(G, -2); } G.toast('warn'); e.oilLow = false; }
     if (e.flameout) { MS.event(M, 'bad', 'ev.fuelOut'); G.toast('warn'); e.flameout = false; }
     if (e.bingo) { const near = MS.nearestSite(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); MS.radio(G, 'radio.bingo', { ap: AP.D(near.name) }); MS.radio(G, 'radio.wrenLowFuel', {}); MS.morale(G, -3); G.toast('warn'); e.bingo = false; }
     if (e.shed) {
@@ -690,6 +743,19 @@
         MS.sample(M, f, true); MS.finalize(G);
       }
       return;
+    }
+
+    // --- distress beacon side objective: Space inside the lit side zone drops emergency supplies ---
+    if (M.side && M.side.active && !M.side.done && G.dropRequested && !f.onGround && !f.crashed && !f.landed) {
+      const ss = M.side.site, sdh = Math.hypot(ss.x - f.x, ss.z - f.z);
+      if (sdh <= 260 && f.agl <= 120) {
+        G.dropRequested = false; M.side.done = true; M.side.active = false; M.side.dropDist = sdh;
+        const sgy = T.groundAt(ss.x, ss.z);
+        M.dropPod = { x: f.x, y: f.y - 2.2, z: f.z, vy: 1.5, t: 0, gy: sgy, tx: ss.x, tz: ss.z, sx: f.x, sz: f.z, landY: sgy, landed: false, landT: 0, side: true };
+        MS.event(M, 'good', 'ev.distressOk', { ap: AP.D(ss.name), d: Math.round(sdh) });
+        MS.radio(G, 'radio.distressOk', { d: Math.round(sdh) }); MS.radio(G, 'radio.wrenDistressOk', {});
+        MS.morale(G, 10); G.toast('ring', 4); grantLive(G, 'good_samaritan');
+      }
     }
 
     // --- objectives ---
@@ -777,6 +843,8 @@
     const base = c.pay;
     const leagueDate = (G.daily && G.daily.idx === G.contractIdx) ? G.daily.date : MS.todayStr();
     const league = MS.leagueRace(G, c, G.contractIdx, landed && !crashed ? M.time : c.par * 4, leagueDate);
+    const seasonF = MS.seasonFor(leagueDate), activeFest = MS.activeFestival(leagueDate);
+    let maintOut = 0;
     const rivalTime = M.rival ? M.rival.time : MS.rivalTime(c, G.contractIdx);
     const beatRival = !crashed && landed && M.time <= rivalTime;
     const timeBonus = (ratio) => ratio <= 1 ? 0.15 : -Math.min(0.3, (ratio - 1) * 0.5);
@@ -811,7 +879,12 @@
       const icePay = !!(td && td.iceStrip), rescuePay = icePay && MS.rescueEligible(G, M, f, c);
       if (rescuePay) lines.push({ key: 'pay.rescue', amt: Math.round(base * 0.12), args: { ap: M.landedAp ? AP.D(M.landedAp.name) : 'ice strip' } });
       if ((M.thermalT || 0) >= 3) lines.push({ key: 'pay.soaring', amt: Math.round(base * 0.04), args: { t: Math.round(M.thermalT) } });
+      if (activeFest && activeFest.contractIdx === G.contractIdx) lines.push({ key: 'pay.festBonus', amt: Math.round(base * activeFest.bonusPct / 100), args: { f: AP.D(activeFest.name), p: activeFest.bonusPct } });
+      if (M.side && M.side.done) lines.push({ key: 'pay.distress', amt: Math.round(base * 0.10), args: { ap: AP.D(M.side.site.name), d: Math.round(M.side.dropDist || 0) } });
       lines.push({ key: 'pay.fuel', amt: -(Math.round(f.fuelUsed * 1.2) + 10) });
+      const hotS = Math.round(M.hotT || 0), coldS = Math.round(M.coldT || 0), peakT = Math.round(M.peakEngineT || f.engineTemp || 0);
+      const maintAmt = 6 + Math.min(24, Math.round(hotS * 1.4 + coldS * 0.5 + Math.max(0, (M.peakEngineT || 0) - 94) * 0.3));
+      maintOut = maintAmt; lines.push({ key: 'pay.maint', amt: -maintAmt, args: { t: peakT } });
     }
     lines.push({ key: 'pay.league', amt: 0, pts: league.pts, args: { pos: league.pos, n: league.of, r: AP.D(league.rivalDay.name) } });
     // difficulty pay multiplier (Calm 0.85x / Standard 1.0x / Storm 1.25x), shown as a ledger line next to base pay
@@ -893,6 +966,7 @@
       grant('tier_master', D.UPGRADES.some(u => MS.upTier(p, u.id) >= (D.MAX_TIER || 3)));
       grant('rival_crush', onRunway && beatRival && (rivalTime - M.time) >= 15);
       grant('aurora_crown', onRunway && c.id === 'aurora-crown');
+      grant('good_samaritan', !!(M.side && M.side.done));
       p.stats.festival = (p.stats.festival || 0) + (M.festivalRings || 0);
       p.stats.pbBeats = (p.stats.pbBeats || 0) + (pbNew && pbOld ? 1 : 0);
       p.stats.whiteouts = (p.stats.whiteouts || 0) + (M.flags.whiteoutPass ? 1 : 0);
@@ -927,6 +1001,8 @@
       morale: M.morale === undefined ? 50 : M.morale, moralePct: Math.max(0, Math.round(((M.morale === undefined ? 50 : M.morale) - 60) / 40 * 100)),
       league: { pos: league.pos, of: league.of, pts: league.pts, rivalDayId: league.rivalDay.id, youTotal: p.league.pts.you || 0, rounds: p.league.rounds || 0 },
       iceStrip: !!(td && td.iceStrip), rescue: !!(td && td.iceStrip && MS.rescueEligible(G, M, f, c)), thermalT: Math.round(M.thermalT || 0),
+      seasonId: seasonF.id, festivalId: activeFest ? activeFest.id : null, side: M.side ? { done: !!M.side.done, siteId: M.side.site.id } : null,
+      maintCost: crashed ? 0 : maintOut, hotT: Math.round(M.hotT || 0), coldT: Math.round(M.coldT || 0), peakEngineT: Math.round(M.peakEngineT || 0), carbHeat: !!f.carbHeat,
       daily: (G.daily && G.daily.idx === G.contractIdx) ? { date: G.daily.date, seed: G.daily.seed, idx: G.daily.idx } : null,
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
     };
@@ -984,6 +1060,7 @@
     M.morale = 86; M.streak = 4; M.bestStreak = 4; M.streakPts = 1;
     G.navIdx = 1; M.navOnT = 1.4; M.navIdentPulse = st.time; G.morse = null; G.navNext = 99; // VOR tuned to destination Kestrel, on localiser
     M.inThermal = 0.82; M.thermalT = 5.4; M.thermalLift = 2.3; M.thermalDef = D.THERMALS[0]; M.stormT = 3; M.windLayer = MS.windLayer(f.agl).id; // thermal soaring + ridge layer for the HUD
+    f.carbHeat = true; f.oilPress = 70; f.engineTemp = 86; M.peakEngineT = 92; M.hotT = 0; M.coldT = 0; M.carbOnT = 12; // engine systems readings for the flight HUD
     M.surgeGates = 1; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 2; // staged at t=168 s on the surge crest: harbour festival under way
     if (M.cellState) { M.cellState.threads = 1; M.cellState.inCell = false; }
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
@@ -1017,7 +1094,7 @@
     f.y = dst.elev + AP.PLANE_H + 0.4 + d * Math.tan(U.rad(3.1)); // shallow 3.1 deg glide: PAPI reads 2 white / 2 red even close in
     f.yaw = U.rad(dst.hdg); f.pitch = 0.012; f.roll = 0.03; f.speed = st.speed; f.throttle = 0.34; f.fuel = 62; f.fuelLoad = 100; f.fuelUsed = 34;
     f.engineTemp = 78; f.flaps = 3; f.gearDown = true; f.gear = 1; f.onGround = false; f.landed = false; f.airTime = 25;
-    f.landingLight = true; f.vy = -2.0; f.agl = f.y - AP.PLANE_H - dst.elev; f.crashed = false; f.stall = false; f.damage = 0; f.ice = 0.06;
+    f.landingLight = true; f.vy = -2.0; f.agl = f.y - AP.PLANE_H - dst.elev; f.crashed = false; f.stall = false; f.damage = 0; f.ice = 0.06; f.carbHeat = false; f.oilPress = 64; M.peakEngineT = 92; M.hotT = 0; M.coldT = 0;
     baseWind(f, c.wind); f.gustKt = 12; M.gustPeak = 12; // gusting crosswind into Kestrel (HUD wind chip reads 250° / 06G12 KT)
     // VESPER ghost composed on final ahead-right of the threshold so the landing shot shows the rival on approach
     if (M.rival) {
@@ -1085,7 +1162,8 @@
       { key: 'pay.stormThread', amt: 14, args: { n: 1 } },
       { key: 'pay.gust', amt: 9, args: { x: 9, g: 15 } },
       { key: 'pay.nav', amt: 10, args: { b: 'K' } },
-      { key: 'pay.fuel', amt: -137, args: {} },
+      { key: 'pay.fuel', amt: -125, args: {} },
+      { key: 'pay.maint', amt: -12, args: { t: 86 } },
       { key: 'pay.league', amt: 0, pts: 14, args: { pos: 2, n: 7, r: AP.D(MS.rivalOfDay(MS.todayStr()).name) } }
     ];
     const report = {
@@ -1097,6 +1175,7 @@
       diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, gustPeak: 15,
       rival: { time: 304, beat: true, gap: -12 }, letter: D.LETTERS[0], morale: 88, moralePct: 70, bestStreak: 4, streakPts: 1, landStreak: 3, landStreakBest: 5, cargoType: 'letters', navOnT: 2, navGuided: true, wearAfter: 12,
       league: { pos: 2, of: 7, pts: 14, rivalDayId: MS.rivalOfDayIdx(MS.todayStr()), youTotal: 44, rounds: 5 }, iceStrip: false, rescue: false, thermalT: 0,
+      seasonId: 'winter', festivalId: null, side: null, maintCost: 12, hotT: 0, coldT: 0, peakEngineT: 86, carbHeat: false,
       pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) {

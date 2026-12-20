@@ -233,13 +233,17 @@
     const rows = [
       [L('hud.thr'), Math.round(f.throttle * 100) + '%', f.throttle, C.amber],
       [L('hud.fuel'), Math.round(fuelPct) + '%', fuelPct / 100, lowFuel ? C.red : C.teal],
-      [L('hud.temp'), Math.round(f.engineTemp) + '°', (f.engineTemp - 40) / 72, f.overheat ? C.red : C.amberHi]
+      [L('hud.temp'), Math.round(f.engineTemp) + '°', (f.engineTemp - 40) / 72, f.overheat ? C.red : (f.engineTemp < 52 && !f.carbHeat) ? '#9fe8ff' : C.amberHi]
     ];
     rows.forEach((r, i) => {
       const y = 407 + i * 31;
       UI.text(ctx, r[0], 1150, y, AP.font(700, 10.5), C.teal, 'left'); UI.text(ctx, r[1], 1250, y, AP.font(700, 12.5), i === 1 && lowFuel ? C.red : C.cream, 'right');
       UI.bar(ctx, 1150, y + 5, 100, 7, r[2], r[3]);
     });
+    // carb heat + oil pressure chip (J toggles carb heat; carb heat keeps the engine warm and the oil pressure up)
+    const lowOilP = (f.oilPress === undefined ? 62 : f.oilPress) < 42, coldEngP = f.engineTemp < 52 && !f.carbHeat;
+    UI.text(ctx, L('hud.carb') + ' ' + (f.carbHeat ? L('hud.on') : L('hud.off')), 1150, 498, AP.font(700, 8.8), f.carbHeat ? C.amberHi : coldEngP ? '#9fe8ff' : C.dim, 'left');
+    UI.text(ctx, 'OIL ' + Math.round(f.oilPress === undefined ? 62 : f.oilPress), 1250, 498, AP.font(700, 8.8), lowOilP ? C.red : C.cream, 'right');
     // aurora surge meter: live geomagnetic swell (brightens the curtains, surge gates earn a bonus)
     const sgl = AP.Mission.surgeAt ? AP.Mission.surgeAt(M.time, g.contractIdx).lvl : 0, surging = sgl > 0.55;
     UI.panel(ctx, 1142, 512, 116, 48, { r: 9, stroke: surging ? 'rgba(255,179,71,0.55)' : undefined });
@@ -294,6 +298,7 @@
     if (obj.x !== undefined && !f.crashed && obj.kind !== 'rollout' && obj.kind !== 'done' && !(obj.kind === 'land' && landingMode)) {
       HUD.marker3D(ctx, g, obj, hdg);
     }
+    if (M.side && M.side.active && !M.side.done && !f.crashed) HUD.sideMarker(ctx, g, M, f, hdg);
     // ---------- flight-school checklist, pass stamp & free-flight hint ----------
     if (g.lesson) HUD.lessonPanel(ctx, g, M, f);
     if (M.free && !M.bigMap) {
@@ -625,6 +630,13 @@
       ctx.beginPath(); ctx.arc(tx, ty, 3.1, 0, 6.2832); ctx.strokeStyle = 'rgba(130,245,210,0.62)'; ctx.lineWidth = 1; ctx.stroke();
       UI.text(ctx, '▲', tx, ty + 2.2, AP.font(700, 5.6), 'rgba(170,250,225,0.9)', 'center');
     });
+    // distress beacon side objective: pulsing rose SOS diamond
+    if (M.side && M.side.active && !M.side.done) {
+      const [sx2, sy2] = mapXY(g, M.side.site.x, M.side.site.z, mx0, my0, mw, mh), pl2 = 0.5 + 0.5 * Math.sin(t * 6);
+      ctx.strokeStyle = 'rgba(255,122,168,' + (0.55 + 0.4 * pl2).toFixed(2) + ')'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(sx2, sy2, 5 + 2.4 * pl2, 0, 6.2832); ctx.stroke();
+      ctx.save(); ctx.translate(sx2, sy2); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#ff8fb8'; ctx.fillRect(-2.6, -2.6, 5.2, 5.2); ctx.restore();
+      UI.text(ctx, 'SOS', sx2, sy2 - 8, AP.font(700, 7), '#ffd6e4', 'center');
+    }
     // bingo / nearest alternate strip highlight
     if (f.bingo && !f.landed && M.nearest && !M.diverted) {
       const [nx, ny] = mapXY(g, M.nearest.x, M.nearest.z, mx0, my0, mw, mh), pr = 9 + 4 * Math.sin(t * 6);
@@ -699,6 +711,24 @@
     UI.text(ctx, L('morale.label'), x + 12, y + 76, AP.font(700, 8.2), C.teal, 'left');
     UI.bar(ctx, x + 58, y + 70, w - 122, 6, mor / 100, mc, 'rgba(255,255,255,0.09)');
     UI.text(ctx, Math.round(mor) + '%', x + w - 10, y + 76, AP.font(700, 9.2, 'm'), mc, 'right');
+  };
+
+  // Distress beacon side objective: pulsing rose SOS diamond at the site + top-centre callout with live distance.
+  HUD.sideMarker = function (ctx, g, M, f, hdg) {
+    const ss = M.side.site, dx = ss.x - f.x, dz = ss.z - f.z, distNM = Math.hypot(dx, dz) / 1852, pulse = 0.5 + 0.5 * Math.sin(g.time * 5);
+    let sx = null, sy = null;
+    if (g.cam && g.cam.project) { const pr = g.cam.project(g.cam, ss.x, AP.Terrain.groundAt(ss.x, ss.z) + 26, ss.z); if (pr.ok && pr.front && pr.x > 60 && pr.x < 1220 && pr.y > 120 && pr.y < 640) { sx = pr.x; sy = pr.y; } }
+    if (sx !== null) {
+      ctx.save(); ctx.globalAlpha = 0.4 + 0.35 * pulse; ctx.beginPath(); ctx.arc(sx, sy, 18 + pulse * 6, 0, 6.2832); ctx.strokeStyle = '#ff7aa8'; ctx.lineWidth = 1.8; ctx.stroke(); ctx.restore();
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.PI / 4); ctx.fillStyle = 'rgba(40,12,26,0.88)'; ctx.fillRect(-9, -9, 18, 18); ctx.strokeStyle = '#ff9ac0'; ctx.lineWidth = 2; ctx.strokeRect(-9, -9, 18, 18); ctx.restore();
+      UI.text(ctx, 'SOS', sx, sy + 3.5, AP.font(700, 7.5), '#ffd6e4', 'center');
+      const lbl = 'SOS · ' + AP.D(ss.name) + ' · ' + distNM.toFixed(2) + ' ' + L('nm'), lw = UI.tw(ctx, lbl, AP.font(700, 11)) + 18;
+      UI.rrect(ctx, sx - lw / 2, sy - 46, lw, 21, 10); ctx.fillStyle = 'rgba(34,10,24,0.86)'; ctx.fill(); ctx.strokeStyle = '#ff9ac0'; ctx.lineWidth = 1.2; ctx.stroke();
+      UI.text(ctx, lbl, sx, sy - 31, AP.font(700, 11), '#ffe0ec', 'center');
+    }
+    const txt = L('hud.sideBeacon', { d: distNM.toFixed(1) }), tw = UI.tw(ctx, txt, AP.font(700, 11.2)) + 30, cx = 640, yy = 112;
+    UI.rrect(ctx, cx - tw / 2, yy, tw, 25, 12); ctx.fillStyle = 'rgba(40,12,26,0.86)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,154,192,' + (0.55 + 0.35 * pulse).toFixed(2) + ')'; ctx.lineWidth = 1.4; ctx.stroke();
+    UI.text(ctx, txt, cx, yy + 17, AP.font(700, 11.2), '#ffe0ec', 'center');
   };
 
   // Chevrons projected onto the active gate rim, notched inward like a fly-through aperture. They stay crisp
@@ -898,6 +928,12 @@
       ctx.beginPath(); ctx.arc(tx, ty, rr, 0, 6.2832); ctx.strokeStyle = 'rgba(130,245,210,0.5)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
       UI.text(ctx, '▲', tx, ty + 3.5, AP.font(700, 8.5), 'rgba(170,250,225,0.95)', 'center');
     });
+    if (M.side && M.side.active && !M.side.done) {
+      const [sx3, sy3] = mapXY(g, M.side.site.x, M.side.site.z, mx0, my0, ms, ms), pl3 = 0.5 + 0.5 * Math.sin(t * 6);
+      ctx.strokeStyle = 'rgba(255,122,168,' + (0.55 + 0.4 * pl3).toFixed(2) + ')'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(sx3, sy3, 13 + 5 * pl3, 0, 6.2832); ctx.stroke();
+      ctx.save(); ctx.translate(sx3, sy3); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#ff8fb8'; ctx.fillRect(-5, -5, 10, 10); ctx.restore();
+      UI.text(ctx, 'SOS · ' + AP.D(M.side.site.name), sx3 + 12, sy3 - 8, AP.font(700, 11), '#ffd6e4', 'left');
+    }
     if (f.bingo && !f.landed && M.nearest && !M.diverted) {
       const [nx, ny] = mapXY(g, M.nearest.x, M.nearest.z, mx0, my0, ms, ms); ctx.strokeStyle = C.red; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nx, ny, 22 + 5 * Math.sin(t * 6), 0, 6.2832); ctx.stroke();
     }
@@ -969,14 +1005,14 @@
     ctx.strokeStyle = HUD.hexA(acc, 0.42); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(170, 570); ctx.quadraticCurveTo(640, 504, 1110, 570); ctx.stroke();
   };
 
-  // Cockpit instrument panel (viewMode === 'cockpit'): five round gauges and a small annunciator.
+  // Cockpit instrument panel (viewMode === 'cockpit'): six round gauges (incl. oil pressure) and a small annunciator.
   HUD.cockpitPanel = function (ctx, g, chips) {
     const f = g.flight, t = g.time, x = 256, y = 566, w = 768, h = 140;
     ctx.save();
     UI.rrect(ctx, x, y, w, h + 14, 22); const gd = ctx.createLinearGradient(0, y, 0, y + h); gd.addColorStop(0, '#161a2c'); gd.addColorStop(1, '#070a16');
     ctx.fillStyle = gd; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.4)'; ctx.lineWidth = 1.4; ctx.stroke();
     UI.rrect(ctx, x + 10, y + 8, w - 20, 3, 2); ctx.fillStyle = 'rgba(255,200,120,0.22)'; ctx.fill();
-    const cy = y + 70, R = 46, dial = (cx, label, unit) => {
+    const cy = y + 70, R = 38, dial = (cx, label, unit) => {
       ctx.beginPath(); ctx.arc(cx, cy, R + 5, 0, 6.2832); ctx.fillStyle = '#0b0f1f'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.55)'; ctx.lineWidth = 2; ctx.stroke();
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.fillStyle = '#070b18'; ctx.fill();
       UI.text(ctx, label, cx, y + 132, AP.font(700, 10.5), C.teal, 'center');
@@ -985,33 +1021,42 @@
     const needle = (cx, a, len, col, wd) => { ctx.save(); ctx.translate(cx, cy); ctx.rotate(a); ctx.strokeStyle = col; ctx.lineWidth = wd || 2.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(0, -len); ctx.stroke(); ctx.restore(); ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 6.2832); ctx.fillStyle = C.amber; ctx.fill(); };
     const ticks = (cx, n, r0, r1, col) => { ctx.strokeStyle = col || 'rgba(247,239,226,0.6)'; ctx.lineWidth = 1.4; for (let i = 0; i < n; i++) { const a = i / n * 6.2832 - Math.PI / 2; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.stroke(); } };
     // 1. Airspeed
-    let cx = x + 66; dial(cx, L('ck.airspeed'), 'KT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + U.sat(f.speed * 1.94384 / 180) * Math.PI * 1.5, R - 12, C.amberHi);
+    let cx = x + 56; dial(cx, L('ck.airspeed'), 'KT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + U.sat(f.speed * 1.94384 / 180) * Math.PI * 1.5, R - 12, C.amberHi);
     UI.text(ctx, String(Math.round(f.speed * 1.94384)), cx, cy + 24, AP.font(700, 15), C.cream, 'center');
     // 2. Attitude
-    cx += 128; dial(cx, L('ck.attitude'), '');
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R - 6, 0, 6.2832); ctx.clip(); ctx.translate(cx, cy); ctx.rotate(-f.roll); ctx.translate(0, U.clamp(f.pitch, -1.1, 1.1) * 46);
+    cx += 104; dial(cx, L('ck.attitude'), '');
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R - 6, 0, 6.2832); ctx.clip(); ctx.translate(cx, cy); ctx.rotate(-f.roll); ctx.translate(0, U.clamp(f.pitch, -1.1, 1.1) * 38);
     ctx.fillStyle = '#2a6ab0'; ctx.fillRect(-60, -70, 120, 70); ctx.fillStyle = '#6b4320'; ctx.fillRect(-60, 0, 120, 70);
     ctx.strokeStyle = '#ffe2a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-60, 0); ctx.lineTo(60, 0); ctx.stroke(); ctx.restore();
     ctx.strokeStyle = C.amber; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(cx - 16, cy); ctx.lineTo(cx - 5, cy); ctx.moveTo(cx + 5, cy); ctx.lineTo(cx + 16, cy); ctx.stroke();
     // 3. Altimeter
-    cx += 128; dial(cx, L('ck.alt'), 'FT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + ((f.y * 3.28084) % 1000) / 1000 * Math.PI * 1.5, R - 13, C.amberHi);
+    cx += 104; dial(cx, L('ck.alt'), 'FT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + ((f.y * 3.28084) % 1000) / 1000 * Math.PI * 1.5, R - 13, C.amberHi);
     UI.text(ctx, U.comma(Math.round(f.y * 3.28084 / 10) * 10), cx, cy + 26, AP.font(700, 13), C.cream, 'center');
     // 4. Heading (HSI)
-    cx += 128; dial(cx, L('ck.heading'), '°');
+    cx += 104; dial(cx, L('ck.heading'), '°');
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(-f.yaw); ticks(0, 12, R - 8, R - 2); ctx.restore();
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(f.roll * 0.15); ctx.beginPath(); ctx.moveTo(0, -R + 8); ctx.lineTo(5, -R + 16); ctx.lineTo(-5, -R + 16); ctx.closePath(); ctx.fillStyle = C.amber; ctx.fill(); ctx.restore();
     needle(cx, 0, R - 14, C.amberHi, 2.8); UI.text(ctx, Math.round(U.wrap360(U.deg(f.yaw))).toString().padStart(3, '0') + '°', cx, cy + 26, AP.font(700, 13), C.cream, 'center');
     // 5. Engine (throttle & temperature)
-    cx += 128; dial(cx, L('ck.engine'), 'RPM ×100');
+    cx += 104; dial(cx, L('ck.engine'), 'RPM ×100');
     ctx.strokeStyle = 'rgba(255,90,80,0.75)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, R - 5, -Math.PI * 0.25, Math.PI * 0.1); ctx.stroke();
     needle(cx, -Math.PI * 0.75 + U.sat(f.throttle) * Math.PI * 1.5, R - 14, f.overheat ? C.red : C.teal);
     UI.text(ctx, Math.round(f.engineTemp) + '°', cx, cy + 26, AP.font(700, 14), f.overheat ? C.red : C.cream, 'center');
-    // right side: annunciator chips & bars
-    const bx = x + w - 150;
+    // 6. Oil pressure (psi): red low-oil arc, teal normal band, cold/hot shading
+    cx += 104; dial(cx, L('ck.oil'), 'PSI');
+    const oilP = f.oilPress === undefined ? 62 : f.oilPress, lowOil = oilP < 42, coldEng = f.engineTemp < 52 && !f.carbHeat;
+    ctx.strokeStyle = 'rgba(255,90,80,0.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, R - 5, -Math.PI * 0.75, -Math.PI * 0.75 + 0.24 * Math.PI * 1.5); ctx.stroke();
+    ctx.strokeStyle = 'rgba(77,240,207,0.45)'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(cx, cy, R - 5, -Math.PI * 0.75 + 0.42 * Math.PI * 1.5, -Math.PI * 0.75 + 0.8 * Math.PI * 1.5); ctx.stroke();
+    ticks(cx, 10, R - 8, R - 2);
+    needle(cx, -Math.PI * 0.75 + U.sat(oilP / 100) * Math.PI * 1.5, R - 12, lowOil ? C.red : coldEng ? '#9fe8ff' : C.teal);
+    UI.text(ctx, String(Math.round(oilP)), cx, cy + 24, AP.font(700, 14), lowOil ? C.red : C.cream, 'center');
+    // right side: annunciator chips + carb heat lamp
+    const bx = x + w - 134;
     chips.slice(0, 5).forEach((ch, i) => {
-      const yy = y + 18 + i * 22;
-      UI.text(ctx, ch.k, bx, yy, AP.font(700, 10.5), C.teal, 'left'); UI.text(ctx, ch.v, bx + 120, yy, AP.font(700, 13), ch.col, 'right');
+      const yy = y + 16 + i * 20;
+      UI.text(ctx, ch.k, bx, yy, AP.font(700, 9.8), C.teal, 'left'); UI.text(ctx, ch.v, bx + 126, yy, AP.font(700, 11.8), ch.col, 'right');
     });
+    UI.text(ctx, L('hud.carb'), bx, y + 116, AP.font(700, 9.8), C.teal, 'left'); UI.text(ctx, f.carbHeat ? L('hud.on') : L('hud.off'), bx + 126, y + 116, AP.font(700, 11.8), f.carbHeat ? C.amberHi : coldEng ? '#9fe8ff' : C.dim, 'right');
     ctx.restore();
   };
 

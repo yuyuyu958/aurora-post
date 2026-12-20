@@ -309,7 +309,8 @@
     { id: 'tier_master', name: { en: 'Master Mechanic', zh: '首席机械师' }, desc: { en: 'Fully upgrade any line to Tier III.', zh: '将任意一条改装线升到 III 级。' } },
     { id: 'rival_crush', name: { en: 'Vesper Demolition', zh: '完胜暮星' }, desc: { en: 'Beat VESPER to touchdown by 15 seconds or more.', zh: '领先暮星号 15 秒以上完成着陆。' } },
     { id: 'aurora_crown', name: { en: 'Aurora Crown', zh: '极光之冠' }, desc: { en: 'Complete the Aurora Crown finale contract with a runway landing.', zh: '以跑道着陆完成终章合同“极光之冠”。' } },
-    { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all thirteen contracts of the Aurora Post career.', zh: '完成极光邮政的全部十三份合同。' } }
+    { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all thirteen contracts of the Aurora Post career.', zh: '完成极光邮政的全部十三份合同。' } },
+    { id: 'good_samaritan', name: { en: 'Good Samaritan', zh: '雪中送炭' }, desc: { en: 'Answer a distress beacon and drop emergency supplies mid-contract.', zh: '在合同途中响应遇险信标并空投应急物资。' } }
   ];
   D.RANKS = [
     { xp: 0, name: { en: 'Cadet', zh: '见习飞行员' } },
@@ -373,6 +374,26 @@
     { id: 'frost', x: -2450, z: -3620, r: 190, top: 230, name: { en: 'Frosthollow spring thermal', zh: '霜谷温泉热气流' } },
     { id: 'skarn', x: -2350, z: -300, r: 190, top: 220, name: { en: 'Skarn shelf thermal', zh: '斯卡恩台地热气流' } },
     { id: 'haven', x: 560, z: 3540, r: 190, top: 210, name: { en: 'Havenport heath thermal', zh: '港湾荒原热气流' } }
+  ];
+
+  // ---- Seasons & festival calendar (date-driven: deep winter / midwinter thaw / spring light) ----
+  D.SEASONS = [
+    { id: 'winter', name: { en: 'Deep Winter', zh: '深冬' }, sub: { en: 'Long nights, crisp aurora, festive lanterns', zh: '长夜、清冽极光与节日灯火' }, months: [12, 1, 2], snow: 1.0, ice: 1.0, aurora: 1.08, decor: 1.0, decorCol: [1.0, 0.60, 0.72], fog: [0.060, 0.170, 0.280], warm: [0.46, 0.24, 0.10] },
+    { id: 'thaw', name: { en: 'Midwinter Thaw', zh: '融雪时节' }, sub: { en: 'Melting floes, teal mist, soft lantern glow', zh: '浮冰消融、青色薄雾与柔和灯火' }, months: [3, 4], snow: 0.72, ice: 0.62, aurora: 1.0, decor: 0.55, decorCol: [0.55, 0.92, 0.95], fog: [0.080, 0.190, 0.270], warm: [0.42, 0.27, 0.15] },
+    { id: 'spring', name: { en: 'Spring Light', zh: '春光时节' }, sub: { en: 'Pale warm horizon, thinner snow, rose lanterns', zh: '暖色地平线、薄雪与玫瑰灯火' }, months: [5, 6, 7, 8, 9, 10, 11], snow: 0.45, ice: 0.32, aurora: 0.90, decor: 0.38, decorCol: [1.0, 0.78, 0.62], fog: [0.100, 0.180, 0.250], warm: [0.50, 0.32, 0.18] }
+  ];
+  D.FESTIVALS = [
+    { id: 'winter_lights', name: { en: 'Winter Lights Festival', zh: '冬灯节' }, start: [12, 15], end: [1, 6], contractIdx: 0, bonusPct: 15, tag: { en: 'Lanterns over Havenport; +15% on First Light Run', zh: '港湾镇灯火通明；破晓首航 +15%' } },
+    { id: 'thaw_fair', name: { en: 'Midwinter Thaw Fair', zh: '融雪集市' }, start: [3, 18], end: [4, 2], contractIdx: 2, bonusPct: 15, tag: { en: 'Kestrel couriers race the melt; +15% on Keeper\'s Relief', zh: '红隼信使逐融雪而飞；灯塔守望 +15%' } },
+    { id: 'spring_cup', name: { en: 'Spring Mail Cup', zh: '春季邮航杯' }, start: [4, 20], end: [5, 10], contractIdx: 3, bonusPct: 15, tag: { en: 'Six-gate sprint across the heart; +15% on Aurora Circuit', zh: '六环横贯心腹；极光环线 +15%' } },
+    { id: 'aurora_week', name: { en: 'Aurora Festival Week', zh: '极光庆典周' }, start: [9, 18], end: [10, 8], contractIdx: 11, bonusPct: 15, tag: { en: 'Sky locked at surge peak; +15% on Aurora Cascade', zh: '极光锁定峰值；极光奔涌 +15%' } }
+  ];
+  // ---- Distress beacon side-objective sites (outer island villages) ----
+  D.DISTRESS_SITES = [
+    { id: 'north_cape', x: 300, z: -700, name: { en: 'North Cape', zh: '北角村' } },
+    { id: 'west_village', x: -800, z: 1500, name: { en: 'West Village', zh: '西岸村' } },
+    { id: 'east_islet', x: 3300, z: 2600, name: { en: 'East Islet', zh: '东屿村' } },
+    { id: 'skarn_foothills', x: -700, z: -2500, name: { en: 'Skarn Foothills', zh: '斯卡恩山脚' } }
   ];
 
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----

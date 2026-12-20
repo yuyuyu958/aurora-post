@@ -166,7 +166,7 @@
   };
 
   // ---------------- Input ----------------
-  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
+  const HANDLED = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'KeyB', 'KeyC', 'KeyM', 'KeyP', 'KeyL', 'KeyN', 'KeyJ', 'KeyH', 'KeyT', 'KeyV', 'KeyR', 'KeyX', 'Enter', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'];
   function logical(e) { return [(e.clientX - G.ox) / G.scale, (e.clientY - G.oy) / G.scale]; }
   function onKeyDown(code, repeat) {
     if (repeat) return;
@@ -175,6 +175,11 @@
     if (code === 'KeyN') {
       // In flight / paused N tunes the next VOR beacon; in menus it remains the sound on/off toggle.
       if (G.state === 'flight' || G.state === 'paused') cycleNav(); else toggleSound();
+      return;
+    }
+    if (code === 'KeyJ') {
+      // J toggles carb heat in flight / paused (warms the engine, prevents cold-running power loss and low oil pressure).
+      if ((G.state === 'flight' || G.state === 'paused') && G.flight && !G.flight.crashed) { AP.Flight.toggleCarbHeat(G.flight); AP.Audio.blip('click'); }
       return;
     }
     if (code === 'KeyO') {
@@ -402,6 +407,9 @@
     const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, thermals: D.THERMALS || [], livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
+    // date-driven season: deep winter / midwinter thaw / spring light (snow, ice floes, aurora gain, town lanterns)
+    const seasDate = (G.daily && G.daily.date) || AP.Mission.todayStr();
+    scene.seasonCfg = AP.Mission.seasonFor(seasDate); scene.season = scene.seasonCfg.id;
     // dynamic time-of-night: dusk -> deep night -> pre-dawn rim as the sortie progresses (title/staged flight stay peak night)
     let todP = 0.5, todDusk = 0, todPre = 0;
     if (st === 'flight' || st === 'paused') {

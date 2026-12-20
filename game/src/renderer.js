@@ -481,8 +481,17 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const moonDir = U.vnorm([MOON[0] + (0.5 - todP) * 0.22, MOON[1] + (0.5 - todP) * 0.07, MOON[2]]); // moon drifts slowly across the sortie
     if (todPre > 0) { amb[0] += todPre * 0.05; amb[1] += todPre * 0.03; amb[2] += todPre * 0.06; warmCol[0] += todPre * 0.22; warmCol[1] += todPre * 0.10; warmCol[2] += todPre * 0.16; }
     if (todDusk > 0) { amb[0] += todDusk * 0.04; amb[1] += todDusk * 0.02; warmCol[0] += todDusk * 0.06; }
+    // date-driven season: subtle fog / ambient / warm-lantern / aurora shifts (deep winter, thaw, spring light)
+    const sCfg = scene.seasonCfg || null, sK = sCfg ? 0.26 : 0;
+    if (sCfg) {
+      fogCol = [U.lerp(fogCol[0], sCfg.fog[0], sK), U.lerp(fogCol[1], sCfg.fog[1], sK), U.lerp(fogCol[2], sCfg.fog[2], sK)];
+      warmCol[0] = U.lerp(warmCol[0], sCfg.warm[0], sK * 0.6); warmCol[1] = U.lerp(warmCol[1], sCfg.warm[1], sK * 0.6); warmCol[2] = U.lerp(warmCol[2], sCfg.warm[2], sK * 0.6);
+      amb[0] *= sCfg.id === 'spring' ? 1.06 : sCfg.id === 'thaw' ? 1.03 : 0.98;
+      amb[1] *= sCfg.id === 'spring' ? 1.05 : sCfg.id === 'thaw' ? 1.04 : 1.0;
+      amb[2] *= sCfg.id === 'thaw' ? 1.04 : sCfg.id === 'winter' ? 1.03 : 1.02;
+    }
     const surge = U.sat(scene.surge === undefined ? 0 : scene.surge); // 0..1 aurora surge level (from mission)
-    const aurVis = surge * (1 - 0.6 * dawn) * (1 - 0.42 * todPre + 0.10 * todDusk); // aurora fades toward pre-dawn, peaks with surge
+    const aurVis = surge * (1 - 0.6 * dawn) * (1 - 0.42 * todPre + 0.10 * todDusk) * (sCfg ? sCfg.aurora : 1); // aurora fades toward pre-dawn, peaks with surge, season-scaled
     const fillCol = [(0.23 - 0.02 * surge + dawn * 0.09) * fillDim + flash * 0.25, (0.39 + 0.06 * surge + dawn * 0.04) * fillDim + flash * 0.28, (0.49 + 0.06 * surge - dawn * 0.04) * fillDim + flash * 0.34];
     const env = { fogCol, fogD, amb, moonCol, warmCol, fillCol, inside, inCloud, flash, stormAmt, surge, dawn };
     scene._env = env;
@@ -775,6 +784,18 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       if (scene.todPre > 0.01) a *= 1 - 0.40 * scene.todPre * (0.75 + 0.25 * ((i * 7) % 3) / 2); // town lights dim as the pre-dawn glow rises
       sp('glow', l.x, l.y, l.z, sz, r, g, b, a, 0);
     }
+    // ---- seasonal town decorations: winter lantern strings, thaw teal melt-lights, spring rose garlands ----
+    if (scene.seasonCfg) {
+      const sf = scene.seasonCfg, dc = sf.decorCol, dn = Math.round(10 * sf.decor + 2);
+      for (let i = 0; i < Math.min(14, D.TOWNS.length); i++) {
+        const tw = D.TOWNS[i];
+        for (let k = 0; k < dn; k++) {
+          const a = k * 0.8976 + i * 0.7, rr = tw.r * (0.76 + 0.14 * (k % 3)), tx = tw.x + Math.cos(a) * rr, tz = tw.z + Math.sin(a) * rr;
+          const flk = 0.62 + 0.38 * Math.sin(t * 1.7 + k * 1.9 + i * 1.3), sz = 3.8 + (k % 2) * 1.4;
+          sp('glow', tx, 5.2 + (k % 4) * 1.5, tz, sz, dc[0], dc[1], dc[2], (0.34 + 0.26 * sf.decor) * flk * (0.65 + 0.35 * sf.decor), 0);
+        }
+      }
+    }
     // ---- harbour life: slow-moving boat lamps and sparkling ice floes (capped tiny counts) ----
     for (let hi = 0; hi < Math.min(4, D.HARBORS.length); hi++) {
       const hb = D.HARBORS[hi];
@@ -784,7 +805,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       }
     }
     for (let i = 0; i < ICE_FLOES.length; i++) {
-      const fl = ICE_FLOES[i], tw = Math.max(0, Math.sin(t * 1.9 + fl.ph)), gl = Math.pow(tw, 6);
+      const fl = ICE_FLOES[i], tw = Math.max(0, Math.sin(t * 1.9 + fl.ph)), gl = Math.pow(tw, 6) * (scene.seasonCfg ? 0.25 + 0.75 * scene.seasonCfg.ice : 1);
       if (gl > 0.03) sp('glow', fl.x, 1.2, fl.z, 3.6 + fl.s, 0.62, 0.86, 1.0, 0.55 * gl, 0);
       if (gl > 0.25) sp('glow', fl.x + 1.5, 1.6, fl.z + 1.2, 2.4 + fl.s * 0.5, 1.0, 1.0, 1.0, 0.5 * (gl - 0.25), 0);
     }
@@ -1006,8 +1027,9 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     }
     // ---- precipitation around the camera: snow flakes or rain streaks ----
     const precip = W.precip || 'none', amt = W.amount === undefined ? 0 : W.amount, ctr = pl || { x: eye[0], y: eye[1], z: eye[2] };
+    const seasonSnow = scene.seasonCfg ? scene.seasonCfg.snow : 1;
     if (precip === 'snow' && amt > 0.01) {
-      const n = Math.floor(snowSeeds.length * U.sat(amt * 1.6)), B = 100, H = 64, cx = ctr.x, cy = ctr.y, cz = ctr.z;
+      const n = Math.floor(snowSeeds.length * U.sat(amt * 1.6 * (0.5 + 0.5 * seasonSnow))), B = 100, H = 64, cx = ctr.x, cy = ctr.y, cz = ctr.z;
       for (let i = 0; i < n; i++) {
         const s = snowSeeds[i];
         const x = cx - B / 2 + ((s.x + t * 2.2 + Math.sin(t * 0.8 + s.ph) * 1.5) % B + B) % B;

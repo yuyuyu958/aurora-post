@@ -729,7 +729,20 @@
     // right column lower: achievements summary + back
     UI.panel(ctx, 520, 452, 616, 144, { r: 11 });
     UI.text(ctx, L('ft.list') + ': ' + (p.feats || []).length + ' / ' + D.FEATS.length + '   ·   ' + L('ls.sub', { n: (p.lessons || []).length, t: D.LESSONS.length }) + '   ·   ' + L('lt.sub', { n: (p.done || []).length, t: D.CONTRACTS.length }), 536, 478, FONT(700, 12), C.amber, 'left');
-    UI.wrap(ctx, L('ps.photo'), 536, 500, 580, FONT(600, 11, 'b'), 'rgba(200,212,236,0.82)', 14.5, 2);
+    // season + festival calendar (deterministic by date): active festival and next three upcoming events with bonus contracts
+    const calDate = daily.date, seasn = AP.Mission.seasonFor(calDate), fests = AP.Mission.festivalsFor(calDate).slice(0, 4), activeFe = AP.Mission.activeFestival(calDate);
+    UI.text(ctx, L('lb.calendar') + ' · ' + AP.D(seasn.name).toUpperCase(), 536, 500, FONT(700, 10.2), C.amber, 'left');
+    UI.text(ctx, L('lb.festActive') + (activeFe ? ' · ' + AP.D(activeFe.name) + ' +' + activeFe.bonusPct + '%' : ' · —'), 1120, 500, FONT(700, 9), C.teal, 'right');
+    fests.forEach((f, i) => {
+      const fx = 536 + i * 148, fy = 510, fw = 140, fh = 77, act = f.active;
+      UI.rrect(ctx, fx, fy, fw, fh, 8); ctx.fillStyle = act ? 'rgba(22,86,96,0.80)' : 'rgba(12,18,48,0.62)'; ctx.fill(); ctx.strokeStyle = act ? C.teal : 'rgba(255,255,255,0.10)'; ctx.lineWidth = act ? 1.6 : 1; ctx.stroke();
+      UI.text(ctx, (act ? '★ ' : '') + f.startStr.slice(5).replace('-', '/') + '–' + f.endStr.slice(5).replace('-', '/'), fx + 8, fy + 16, FONT(700, 8.6), act ? C.teal : C.dim, 'left');
+      UI.text(ctx, '+' + f.bonusPct + '%', fx + fw - 8, fy + 16, FONT(700, 9.2), C.amberHi, 'right');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.def.name), fw - 16, FONT(700, 10.2)), fx + 8, fy + 32, FONT(700, 10.2), act ? C.cream : C.amberHi, 'left');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(D.CONTRACTS[f.contractIdx].name), fw - 16, FONT(600, 8.7, 'b')), fx + 8, fy + 47, FONT(600, 8.7, 'b'), 'rgba(220,230,246,0.88)', 'left');
+      UI.text(ctx, act ? L('lb.active') : L('lb.upcoming') + ' ' + (f.daysTo > 0 ? f.daysTo + L('lb.days') : ''), fx + 8, fy + 65, FONT(700, 8.4), act ? C.teal : C.dim, 'left');
+      UI.text(ctx, U.comma(D.CONTRACTS[f.contractIdx].pay) + ' c', fx + fw - 8, fy + 65, FONT(600, 8.2), C.dim, 'right');
+    });
     UI.button(ctx, 'back', 132, 618, 300, 44, L('lb.back'), { fs: 13 });
     UI.button(ctx, 'letters', 444, 618, 210, 44, L('lettersBtn') + ' (' + (p.done || []).length + '/' + D.CONTRACTS.length + ')', { fs: 12 });
     UI.text(ctx, L('lb.keys'), 678, 645, FONT(600, 11), C.dim, 'left');
@@ -1020,8 +1033,8 @@
     UI.panel(ctx, 850, 72, 406, 338, { r: 11 });
     UI.text(ctx, L('db.pay'), 868, 96, FONT(700, 13), C.amber, 'left');
     UI.text(ctx, AP.D(c.name), 1238, 96, FONT(600, 11.5), C.dim, 'right');
-    const lines = r.lines.slice(0, 13), nL = Math.max(10, lines.length), dense = lines.length > 10;
-    const lStep = Math.min(17.6, 180 / nL), lFs = dense ? 10.1 : 11.2, lAmt = dense ? 11.4 : 12.6, lBase = dense ? 116 : 117;
+    const lines = r.lines.slice(0, 16), nL = Math.max(10, lines.length), dense = lines.length > 10, ultra = lines.length > 12;
+    const lStep = Math.min(17.6, 184 / nL), lFs = ultra ? 9.3 : dense ? 10.1 : 11.2, lAmt = ultra ? 10.5 : dense ? 11.4 : 12.6, lBase = dense ? 115 : 117;
     lines.forEach((ln, i) => {
       const yy = lBase + i * lStep, neg = ln.amt < 0, zero = ln.amt === 0, isPts = ln.pts !== undefined;
       UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 272, FONT(600, lFs, 'b')), 868, yy, FONT(600, lFs, 'b'), isPts ? C.teal : zero ? C.dim : C.cream, 'left');
