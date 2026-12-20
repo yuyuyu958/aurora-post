@@ -339,6 +339,42 @@
   D.MAX_TIER = 3;
   D.HUD_SCALES = [0.85, 1.0, 1.1];
 
+  // ---- Rival League: VESPER + five named pilots, each with a livery, personality and seeded pace factor ----
+  D.RIVALS = [
+    { id: 'vesper', name: { en: 'VESPER', zh: '暮星号' }, persona: { en: 'The Midnight Ace — ice-cold, flawless lines.', zh: '午夜王牌——冷静、航线无懈可击。' }, livery: 'midnight_violet', col: [0.67, 0.45, 1.0], pace: 0.97 },
+    { id: 'kate', name: { en: 'Kestrel Kate', zh: '红隼凯特' }, persona: { en: 'Cay courier — fearless in crosswinds.', zh: '礁岛快递员——横风中毫无惧色。' }, livery: 'aurora_teal', col: [0.30, 0.90, 0.82], pace: 1.02 },
+    { id: 'moor', name: { en: 'Barnaby Moor', zh: '巴纳比·摩尔' }, persona: { en: 'Lowmoor veteran — steady as the tide.', zh: '低沼老将——稳如潮汐。' }, livery: 'rescue_orange', col: [1.0, 0.62, 0.30], pace: 1.06 },
+    { id: 'juno', name: { en: 'Frost Juno', zh: '霜谷朱诺' }, persona: { en: 'Ice-runner — never lifts early.', zh: '冰原飞手——从不提前离地。' }, livery: 'polar_white', col: [0.82, 0.90, 1.0], pace: 1.01 },
+    { id: 'rook', name: { en: 'Gull Rock Rook', zh: '鸥岩罗克' }, persona: { en: 'Lighthouse pilot — loves a low pass.', zh: '灯塔飞行员——钟爱低空通场。' }, livery: 'classic_red', col: [1.0, 0.44, 0.38], pace: 1.04 },
+    { id: 'skye', name: { en: 'Skarn Skye', zh: '斯卡恩斯凯' }, persona: { en: 'Ridge glider — lives on thermals.', zh: '山脊滑翔手——靠热气流飞行。' }, livery: 'festival_gold', col: [1.0, 0.82, 0.38], pace: 0.99 }
+  ];
+  D.LEAGUE_PTS = [10, 8, 6, 5, 4, 3, 2];
+
+  // ---- Emergency ice-strip landing fields (rough graded, rescue bonus when low on fuel or storm-hit) ----
+  D.ICE_STRIPS = [
+    { id: 'ice-west', ice: true, name: { en: 'West Skerry Ice', zh: '西礁冰原' }, x: -4750, z: 1250, hdg: 78, len: 420, wid: 28 },
+    { id: 'ice-south', ice: true, name: { en: 'South Cape Ice', zh: '南岬冰道' }, x: 5250, z: 2350, hdg: 52, len: 400, wid: 26 },
+    { id: 'ice-north', ice: true, name: { en: 'North Bay Ice', zh: '北湾冰道' }, x: 260, z: -980, hdg: 168, len: 420, wid: 28 },
+    { id: 'ice-east', ice: true, name: { en: 'East Shoal Ice', zh: '东浅滩冰道' }, x: 3260, z: 2680, hdg: 304, len: 400, wid: 26 }
+  ];
+
+  // ---- Altitude wind layers: multiplier and directional shear by AGL (metres) ----
+  D.WIND_LAYERS = [
+    { id: 'surface', top: 90, mul: 1.0, dirOff: 0 },
+    { id: 'ridge', top: 260, mul: 1.18, dirOff: 12 },
+    { id: 'jet', top: 99999, mul: 1.35, dirOff: -18 }
+  ];
+
+  // ---- Thermal columns over the islands: up to ~+2.4 m/s lift, visible shimmer + circling birds, soaring bonus ----
+  D.THERMALS = [
+    { id: 'gull', x: 2150, z: 320, r: 210, top: 240, name: { en: 'Gull Rock thermal', zh: '鸥岩热气流' } },
+    { id: 'kestrel', x: 2050, z: -2700, r: 190, top: 220, name: { en: 'Kestrel ridge thermal', zh: '红隼山脊热气流' } },
+    { id: 'lowmoor', x: -3420, z: 2920, r: 190, top: 230, name: { en: 'Lowmoor ridge thermal', zh: '低沼山脊热气流' } },
+    { id: 'frost', x: -2450, z: -3620, r: 190, top: 230, name: { en: 'Frosthollow spring thermal', zh: '霜谷温泉热气流' } },
+    { id: 'skarn', x: -2350, z: -300, r: 190, top: 220, name: { en: 'Skarn shelf thermal', zh: '斯卡恩台地热气流' } },
+    { id: 'haven', x: 560, z: 3540, r: 190, top: 210, name: { en: 'Havenport heath thermal', zh: '港湾荒原热气流' } }
+  ];
+
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----
   D.STAGE = {
     flight: { x: 1520, z: 680, y: 140, hdg: 36, speed: 64, throttle: 0.6, fuel: 72, temp: 84, time: 168, roll: -0.06, pitch: 0.025 },

@@ -54,7 +54,7 @@
     if (!ctx || !A.ready) return;
     const f = g.flight, state = g.state;
     let thr = 0, spd = 0, stall = 0, shake = 0;
-    if (f && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters' && state !== 'settings' && state !== 'logbook') {
+    if (f && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters' && state !== 'settings' && state !== 'logbook' && state !== 'league') {
       thr = f.throttle; spd = f.speed; stall = (f.stall && !f.crashed) ? 1 : 0; shake = f.shake;
       if (f.crashed || g.state === 'debrief') { thr = 0; spd = 0; stall = 0; if (g.state === 'debrief') thr = 0.06; }
       if (g.state === 'paused') { stall = 0; }
@@ -116,7 +116,7 @@
     A._wasLanded = landedNow;
     // radio static blip whenever a new message lands in the co-pilot log
     const rl = g.radio ? g.radio.length : 0, rT = rl ? g.radio[rl - 1].t : -1;
-    if (rl > 0 && (rl !== A._radLen || rT !== A._radT) && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters' && state !== 'settings' && state !== 'logbook') {
+    if (rl > 0 && (rl !== A._radLen || rT !== A._radT) && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters' && state !== 'settings' && state !== 'logbook' && state !== 'league') {
       const rKey = g.radio && rl ? g.radio[rl - 1].key : '', isWren = String(rKey).indexOf('wren') >= 0; // Wren's handset gets a brighter double-dab squelch
       const sn = ctx.createBufferSource(); sn.buffer = noiseBuf; const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = isWren ? 2250 : 1750; sf.Q.value = 1.1;
       const sg = gainNode(isWren ? 0.115 : 0.09); sn.connect(sf); sf.connect(sg); sg.connect(master); sg.gain.setValueAtTime(isWren ? 0.11 : 0.09, t); sg.gain.exponentialRampToValueAtTime(0.0008, t + 0.085); sn.start(t); sn.stop(t + 0.1);

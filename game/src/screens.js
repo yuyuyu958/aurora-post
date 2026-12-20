@@ -79,6 +79,14 @@
     UI.text(ctx, pillTxt, 82, 314, FONT(700, 13), C.cream, 'left');
     UI.button(ctx, 'settings', 52 + pw + 12, 292, 136, 34, L('setBtn'), { fs: 11.5 });
     UI.button(ctx, 'logbook', 52 + pw + 12 + 136 + 8, 292, 124, 34, L('lbBtn'), { fs: 11.5 });
+    // rival league chip: live standings rank / points + today's rival of the day
+    const lgr = AP.Mission.leagueRank ? AP.Mission.leagueRank(g) : { rank: 1, pts: 0 };
+    const rdOb = AP.Mission.rivalOfDay ? AP.Mission.rivalOfDay(g.daily ? g.daily.date : AP.Mission.todayStr()) : null;
+    const lgTxt = L('lg.chip', { r: lgr.rank }) + ' · ' + L('lg.chipPts', { p: lgr.pts }) + '   ◆   ' + L('lg.rivalChip') + ' · ' + (rdOb ? AP.D(rdOb.name) : 'VESPER');
+    const lw2 = UI.tw(ctx, lgTxt, FONT(700, 11.5)) + 40;
+    UI.rrect(ctx, 52, 334, lw2, 28, 14); ctx.fillStyle = 'rgba(8,13,38,0.76)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.45)'; ctx.lineWidth = 1.1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(68, 348, 4.2, 0, 6.2832); ctx.fillStyle = C.amberHi; ctx.fill();
+    UI.text(ctx, lgTxt, 80, 352.6, FONT(700, 11.5), C.cream, 'left');
     // call to action
     const breathe = 0.72 + 0.28 * Math.sin(t * 3.2);
     ctx.save(); ctx.globalAlpha = breathe;
@@ -159,9 +167,10 @@
     UI.button(ctx, 'fly', px + 14, by1, 200, bh, L('fly'), { kind: 'primary', fs: 14, disabled: !unlocked });
     UI.button(ctx, 'school', px + 222, by1, 126, bh, L('schoolBtn'), { fs: 11.5 });
     UI.button(ctx, 'free', px + 356, by1, 130, bh, L('freeBtn'), { fs: 11.5 });
-    UI.button(ctx, 'hangar', px + 14, by2, 150, bh, L('hangar'), { fs: 11.5 });
-    UI.button(ctx, 'feats', px + 175, by2, 150, bh, L('feats'), { fs: 11.5 });
-    UI.button(ctx, 'map', px + 336, by2, 150, bh, L('mapBtn'), { fs: 11.5 });
+    UI.button(ctx, 'hangar', px + 14, by2, 112, bh, L('hangar'), { fs: 10.5 });
+    UI.button(ctx, 'feats', px + 134, by2, 112, bh, L('feats'), { fs: 10.5 });
+    UI.button(ctx, 'map', px + 254, by2, 112, bh, L('mapBtn'), { fs: 10.5 });
+    UI.button(ctx, 'league', px + 374, by2, 112, bh, L('lgBtn'), { fs: 10.5 });
     S.controlsStrip(ctx, g);
   };
 
@@ -598,6 +607,62 @@
   };
 
   // ---------------- PILOT LOGBOOK (B key / title button): lifetime stats, grading breakdown, daily contract, records ----------------
+  // ---------------- RIVAL LEAGUE STANDINGS (G on title) ----------------
+  S.drawLeague = function (ctx, g) {
+    const p = g.profile, t = g.time; AP.Mission.ensureSettings(p);
+    const rows = AP.Mission.leagueTable(g), rd = AP.Mission.rivalOfDay(g.daily ? g.daily.date : AP.Mission.todayStr()), lg = p.league || { rounds: 0, wins: 0, bestPos: 7, last: null };
+    ctx.fillStyle = 'rgba(4,7,20,0.80)'; ctx.fillRect(0, 0, 1280, 720);
+    UI.panel(ctx, 110, 30, 1060, 660, { r: 16, tick: true, lw: 1.5 });
+    UI.emblem(ctx, 144, 72, 17);
+    UI.text(ctx, L('lg.title'), 170, 80, FONT(700, 25), C.amber, 'left');
+    UI.text(ctx, L('lg.sub'), 1136, 76, FONT(700, 12), C.teal, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(132, 96, 1016, 1);
+    // standings table
+    const tx = 132, ty = 110, tw = 600;
+    UI.panel(ctx, tx, ty, tw, 486, { r: 12 });
+    UI.text(ctx, L('lg.pos'), tx + 22, ty + 26, FONT(700, 10), C.teal, 'left');
+    UI.text(ctx, L('lg.pilot'), tx + 68, ty + 26, FONT(700, 10), C.teal, 'left');
+    UI.text(ctx, L('lg.persona'), tx + 216, ty + 26, FONT(700, 10), C.teal, 'left');
+    UI.text(ctx, L('lg.pts'), tx + tw - 24, ty + 26, FONT(700, 10), C.teal, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.22)'; ctx.fillRect(tx + 16, ty + 34, tw - 32, 1);
+    rows.forEach((row, i) => {
+      const y = ty + 46 + i * 60, h = 52, you = row.you, rkCol = i === 0 ? C.amberHi : i === 1 ? '#d8e3f6' : i === 2 ? '#e8a06a' : C.dim;
+      UI.rrect(ctx, tx + 14, y, tw - 28, h, 9); ctx.fillStyle = you ? 'rgba(22,86,96,0.78)' : i % 2 ? 'rgba(12,18,48,0.62)' : 'rgba(16,24,58,0.5)'; ctx.fill();
+      ctx.strokeStyle = you ? C.teal : 'rgba(255,255,255,0.08)'; ctx.lineWidth = you ? 1.8 : 1; ctx.stroke();
+      UI.text(ctx, String(i + 1).padStart(2, '0'), tx + 28, y + 33, FONT(700, 21), rkCol, 'left');
+      const col = row.col || [1, 0.8, 0.4], rgb = Math.round(col[0] * 255) + ',' + Math.round(col[1] * 255) + ',' + Math.round(col[2] * 255);
+      ctx.beginPath(); ctx.arc(tx + 82, y + 26, 11, 0, 6.2832); ctx.fillStyle = 'rgba(' + rgb + ',0.95)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+      UI.text(ctx, '✦', tx + 82, y + 30.5, FONT(700, 11), '#1a1030', 'center');
+      UI.text(ctx, (you ? L('lg.you') : AP.D(row.name)) + (you ? '  ·  ' + (AP.lang === 'zh' ? '本地邮差' : 'LOCAL POSTMAN') : ''), tx + 102, y + 22, FONT(700, 15.5), you ? C.cream : C.amberHi, 'left');
+      const persona = row.you ? (AP.lang === 'zh' ? '本地邮差——你的联赛战绩。' : 'Local postman — your league record.') : AP.D(row.rival.persona);
+      UI.text(ctx, UI.ellipsis(ctx, persona, 260, FONT(600, 10.2, 'b')), tx + 102, y + 39, FONT(600, 10.2, 'b'), 'rgba(205,216,238,0.82)', 'left');
+      UI.text(ctx, String(row.pts) + ' ' + L('pts'), tx + tw - 24, y + 32, FONT(700, 20), you ? C.teal : C.cream, 'right');
+      UI.bar(ctx, tx + 404, y + 39, 118, 5, row.pts / Math.max(10, rows[0].pts || 1), you ? C.teal : 'rgba(' + rgb + ',0.9)');
+      if (!row.you && row.id === rd.id) UI.text(ctx, '★ ' + L('lg.rivalChip'), tx + tw - 24, y + 13, FONT(700, 8.2), C.amberHi, 'right');
+    });
+    // right: rival of the day + season summary + rules
+    const rx = 750, rw = 388;
+    UI.panel(ctx, rx, 110, rw, 262, { r: 12, stroke: 'rgba(255,179,71,0.55)' });
+    UI.text(ctx, '★ ' + L('lg.rivalDay'), rx + 22, 140, FONT(700, 13), C.amber, 'left');
+    UI.text(ctx, String(g.daily ? g.daily.date : AP.Mission.todayStr()), rx + rw - 22, 140, FONT(700, 11), C.teal, 'right');
+    const rc = rd.col || [0.67, 0.45, 1.0], rrgb = Math.round(rc[0] * 255) + ',' + Math.round(rc[1] * 255) + ',' + Math.round(rc[2] * 255);
+    ctx.beginPath(); ctx.arc(rx + 56, 190, 26, 0, 6.2832); ctx.fillStyle = 'rgba(' + rrgb + ',0.95)'; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = 2; ctx.stroke();
+    UI.text(ctx, '✦', rx + 56, 199, FONT(700, 24), '#1a1030', 'center');
+    UI.text(ctx, AP.D(rd.name), rx + 96, 184, FONT(700, 24), C.cream, 'left');
+    UI.text(ctx, UI.ellipsis(ctx, AP.D(rd.persona), 272, FONT(600, 11.2, 'b')), rx + 96, 203, FONT(600, 11.2, 'b'), 'rgba(205,216,238,0.86)', 'left');
+    UI.chip(ctx, rx + 96, 212, L('lg.pace', { p: Math.round(rd.pace * 100) }), C.amberHi, { fs: 10, fill: 'rgba(80,48,12,0.55)' });
+    UI.wrap(ctx, L('lg.rivalDayHint'), rx + 22, 262, rw - 44, FONT(600, 11, 'b'), 'rgba(205,216,238,0.84)', 14.5, 2);
+    UI.text(ctx, L('lg.rounds') + ' ' + (lg.rounds || 0) + '   ·   ' + L('lg.wins') + ' ' + (lg.wins || 0) + '   ·   ' + L('lg.best') + ' P' + (lg.bestPos || 7), rx + 22, 306, FONT(700, 11), C.teal, 'left');
+    UI.bar(ctx, rx + 22, 318, rw - 44, 8, Math.min(1, (lg.rounds || 0) / 12), C.teal);
+    if (lg.last) UI.text(ctx, L('lg.last') + ': P' + lg.last.pos + ' · +' + lg.last.pts + ' ' + L('pts'), rx + 22, 350, FONT(700, 10.5), C.cream, 'left');
+    else if (!lg.rounds) UI.text(ctx, L('lg.empty'), rx + 22, 350, FONT(600, 10.4, 'b'), C.dim, 'left');
+    UI.panel(ctx, rx, 384, rw, 212, { r: 12 });
+    UI.text(ctx, L('lg.rules'), rx + 22, 414, FONT(700, 13), C.amber, 'left');
+    UI.wrap(ctx, L('lg.rulesBody'), rx + 22, 436, rw - 44, FONT(600, 11.4, 'b'), 'rgba(205,216,238,0.86)', 16, 6);
+    UI.button(ctx, 'back', 132, 618, 300, 44, L('lg.back'), { fs: 13 });
+    UI.text(ctx, L('lg.keys'), 678, 645, FONT(600, 11), C.dim, 'left');
+  };
+
   S.drawLogbook = function (ctx, g) {
     const p = g.profile, t = g.time; AP.Mission.ensureSettings(p); const st = p.stats;
     const rk = AP.Mission.rankIndex(st.pay), cur = D.RANKS[rk], next = D.RANKS[rk + 1], daily = g.daily || AP.Mission.dailyFor(AP.Mission.todayStr()), dc = D.CONTRACTS[daily.idx];
@@ -958,9 +1023,10 @@
     const lines = r.lines.slice(0, 13), nL = Math.max(10, lines.length), dense = lines.length > 10;
     const lStep = Math.min(17.6, 180 / nL), lFs = dense ? 10.1 : 11.2, lAmt = dense ? 11.4 : 12.6, lBase = dense ? 116 : 117;
     lines.forEach((ln, i) => {
-      const yy = lBase + i * lStep, neg = ln.amt < 0, zero = ln.amt === 0;
-      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 272, FONT(600, lFs, 'b')), 868, yy, FONT(600, lFs, 'b'), zero ? C.dim : C.cream, 'left');
-      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, lAmt), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
+      const yy = lBase + i * lStep, neg = ln.amt < 0, zero = ln.amt === 0, isPts = ln.pts !== undefined;
+      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 272, FONT(600, lFs, 'b')), 868, yy, FONT(600, lFs, 'b'), isPts ? C.teal : zero ? C.dim : C.cream, 'left');
+      const amtTxt = isPts ? '+' + ln.pts + ' ' + L('pts') : (zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c');
+      UI.text(ctx, amtTxt, 1238, yy, FONT(700, lAmt), isPts ? C.teal : zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
       ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 4, 370, 1);
     });
     ctx.fillStyle = 'rgba(255,179,71,0.35)'; ctx.fillRect(868, 300, 370, 1.4);

@@ -731,6 +731,40 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         }
       });
     }
+    // ---- thermals: translucent rising heat-shimmer columns with circling birds over the islands ----
+    if (scene.thermals && scene.thermals.length) {
+      for (let ti = 0; ti < scene.thermals.length; ti++) {
+        const th = scene.thermals[ti], ddx = th.x - eye[0], ddz = th.z - eye[2];
+        if (ddx * ddx + ddz * ddz > 5200 * 5200) continue;
+        const gy = th.gy !== undefined ? th.gy : AP.Terrain.groundAt(th.x, th.z), top = Math.max(90, th.top || 220);
+        // broad glassy updraft cone + rising bright shimmer wisps (reads from afar against the aurora)
+        sp('soft', th.x, gy + top * 0.46, th.z, th.r * 2.3, 0.30, 0.88, 0.78, 0.075, 0);
+        for (let k = 0; k < 16; k++) {
+          const ph = (((t * 0.16 + k / 16 + ti * 0.13) % 1) + 1) % 1, yy = gy + 16 + ph * (top - 26), shrink = 0.38 + 0.62 * Math.sin(ph * Math.PI);
+          const wob = Math.sin(t * 0.9 + k * 1.7 + ti) * (7 + ph * 12) * shrink, wz2 = Math.cos(t * 0.7 + k * 1.3 + ti * 2) * (6 + ph * 9) * shrink;
+          sp('soft', th.x + wob, yy, th.z + wz2, 60 + 42 * shrink, 0.34, 0.92, 0.80, 0.12 * shrink + 0.025, 0);
+          sp('glow', th.x + wob * 1.1, yy, th.z + wz2 * 1.1, 15 + 13 * shrink, 0.78, 1.0, 0.82, 0.36 * shrink, 0);
+          if (k % 4 === 1) sp('glow', th.x + wob * 0.5, gy + 4, th.z + wz2 * 0.5, 24, 1.0, 0.88, 0.5, 0.28 * shrink, 0); // warm ground-heat base
+        }
+        for (let b = 0; b < 7; b++) {
+          const ba = t * (0.44 + b * 0.035) + b * 1.257 + ti * 0.6, br = th.r * (0.38 + 0.16 * (b % 3));
+          const bx = th.x + Math.cos(ba) * br, bz = th.z + Math.sin(ba) * br, by = gy + top * (0.56 + 0.11 * (b % 2)) + Math.sin(t * 1.7 + b * 1.1) * 5;
+          const fx2 = -Math.sin(ba), fz2 = Math.cos(ba), sx2 = fz2, sz2 = -fx2, bs = 4.0 + (b % 2) * 0.8;
+          sp('mark', bx, by, bz, bs, 0.015, 0.02, 0.05, 0.96, 0);
+          sp('mark', bx + sx2 * 2.3, by + 0.85, bz + sz2 * 2.3, bs * 0.8, 0.015, 0.02, 0.05, 0.94, 0);
+          sp('mark', bx - sx2 * 2.3, by + 0.85, bz - sz2 * 2.3, bs * 0.8, 0.015, 0.02, 0.05, 0.94, 0);
+        }
+      }
+    }
+    // ---- emergency ice strips: dim cyan edge lamps and a pale ice glow so diverted fields read in the world ----
+    (D.ICE_STRIPS || []).forEach((st, si) => {
+      for (let u = -st.len * 0.5; u <= st.len * 0.5; u += 46) for (let sgn = -1; sgn <= 1; sgn += 2) {
+        const ex = st.x + st.dirx * u + st.rx * sgn * (st.wid * 0.5 + 1.5), ez = st.z + st.dirz * u + st.rz * sgn * (st.wid * 0.5 + 1.5);
+        const bl = 0.5 + 0.5 * Math.sin(t * 2.2 + si * 1.3 + u * 0.03);
+        sp('glow', ex, st.elev + 1.4, ez, 4.6 + bl * 1.4, 0.42, 0.78, 1.0, 0.55 + 0.35 * bl, 0);
+      }
+      sp('soft', st.x, st.elev + 4, st.z, st.len * 0.42, 0.34, 0.62, 0.9, 0.09, 0);
+    });
     // ---- static world lights: towns, runway edges, thresholds, obstacles ----
     const L = AP.World.lights;
     for (let i = 0; i < L.length; i++) {

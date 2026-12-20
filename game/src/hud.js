@@ -271,7 +271,8 @@
       ctx.beginPath(); ctx.arc(wx, wy, 14, 0, 6.2832); ctx.fillStyle = 'rgba(6,10,28,0.8)'; ctx.fill(); ctx.strokeStyle = 'rgba(77,240,207,0.5)'; ctx.lineWidth = 1.2; ctx.stroke();
       ctx.save(); ctx.translate(wx, wy); ctx.rotate(wr.relAngle);
       ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fillStyle = C.teal; ctx.fill(); ctx.restore();
-      UI.text(ctx, L('hud.wind'), 720, 676, AP.font(700, 9.5), C.teal, 'left');
+      const wlH = AP.Mission.windLayer ? AP.Mission.windLayer(f.agl) : { id: 'surface', mul: 1 };
+      UI.text(ctx, L('hud.wind') + ' · ' + L('wind.' + wlH.id) + ' ×' + wlH.mul.toFixed(2), 720, 676, AP.font(700, 9.2), C.teal, 'left');
       const baseKt = Math.round(f.wind.kt), gustShow = wr.gust && wr.gust >= baseKt + 3;
       UI.text(ctx, Math.round(wr.fromDir) + '° / ' + String(baseKt).padStart(2, '0') + (gustShow ? 'G' + String(wr.gust).padStart(2, '0') : '') + ' ' + L('kt'), 720, 693, AP.font(700, 15), C.cream, 'left');
       UI.text(ctx, (wr.head >= 0 ? 'HD ' : 'TL ') + Math.abs(Math.round(wr.head)) + '  ' + 'XW ' + (wr.cross >= 0 ? 'R' : 'L') + Math.abs(Math.round(wr.cross)), 978, 690, AP.font(600, 11.5), C.dim, 'right');
@@ -283,7 +284,7 @@
 
     // ---------- minimap + co-pilot radio log ----------
     HUD.minimap(ctx, g, obj);
-    if (!cockpit) HUD.radioPanel(ctx, g);
+    if (!cockpit) { HUD.radioPanel(ctx, g); HUD.thermalChip(ctx, g, M, f); }
 
     // ---------- landing guidance panel ----------
     if (landingMode) HUD.landingPanel(ctx, g, obj);
@@ -527,6 +528,17 @@
     UI.text(ctx, L('hud.navTo') + ' ' + b.letter, x + w - 14, y + 131.5, AP.font(700, 8.8), C.dim, 'right');
   };
 
+  // Thermal/soaring chip (above the co-pilot radio card): live lift when riding a thermal column and the soaring bonus timer.
+  HUD.thermalChip = function (ctx, g, M, f) {
+    const th = M.inThermal || 0, tS = M.thermalT || 0; if (th <= 0.06 && tS < 3) return;
+    const x = 264, y = 552, w = 300, h = 21, lift = M.thermalLift || 0, soaring = tS >= 3;
+    UI.rrect(ctx, x, y, w, h, 10); ctx.fillStyle = soaring ? 'rgba(32,66,40,0.86)' : 'rgba(10,44,50,0.84)'; ctx.fill();
+    ctx.strokeStyle = soaring ? C.teal : 'rgba(255,179,71,0.6)'; ctx.lineWidth = 1.1; ctx.stroke();
+    UI.text(ctx, L('hud.thermal'), x + 12, y + 14.2, AP.font(700, 9.4), soaring ? C.teal : C.amberHi, 'left');
+    UI.text(ctx, th > 0.06 ? L('hud.thermalLift', { v: lift.toFixed(1) }) : L('hud.soaring'), x + 68, y + 14.2, AP.font(700, 9.4), C.cream, 'left');
+    UI.text(ctx, soaring ? L('hud.soaringChip', { t: tS.toFixed(1) }) : '', x + w - 10, y + 14.2, AP.font(700, 9.2), C.teal, 'right');
+  };
+
   // Mini-map: cached chart + storm shading, route, gates, nearest strip highlight, aircraft.
   function mapXY(g, x, z, x0, y0, w, h) { return [x0 + (x + D.MAP_HALF) / (2 * D.MAP_HALF) * w, y0 + (z + D.MAP_HALF) / (2 * D.MAP_HALF) * h]; }
   HUD.minimap = function (ctx, g, obj) {
@@ -601,6 +613,18 @@
       ctx.strokeStyle = ap.id === M.destAp.id ? C.amber : 'rgba(247,239,226,0.55)'; ctx.lineWidth = ap.id === M.destAp.id ? 2 : 1.2;
       ctx.beginPath(); ctx.moveTo(ax - ap.dirx * hl, ay - ap.dirz * hl); ctx.lineTo(ax + ap.dirx * hl, ay + ap.dirz * hl); ctx.stroke();
     });
+    // emergency ice strips (dashed cyan-white bars, ❄ tag) and thermal markers (teal ^)
+    (D.ICE_STRIPS || []).forEach(st => {
+      const [x1, y1] = mapXY(g, st.x - st.dirx * st.len * 0.5, st.z - st.dirz * st.len * 0.5, mx0, my0, mw, mh);
+      const [x2, y2] = mapXY(g, st.x + st.dirx * st.len * 0.5, st.z + st.dirz * st.len * 0.5, mx0, my0, mw, mh);
+      ctx.save(); ctx.setLineDash([3, 2]); ctx.strokeStyle = 'rgba(160,228,255,0.95)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
+      UI.text(ctx, '❄', (x1 + x2) / 2, (y1 + y2) / 2 - 4, AP.font(700, 7.5), 'rgba(190,238,255,0.98)', 'center');
+    });
+    (D.THERMALS || []).forEach(th => {
+      const [tx, ty] = mapXY(g, th.x, th.z, mx0, my0, mw, mh);
+      ctx.beginPath(); ctx.arc(tx, ty, 3.1, 0, 6.2832); ctx.strokeStyle = 'rgba(130,245,210,0.62)'; ctx.lineWidth = 1; ctx.stroke();
+      UI.text(ctx, '▲', tx, ty + 2.2, AP.font(700, 5.6), 'rgba(170,250,225,0.9)', 'center');
+    });
     // bingo / nearest alternate strip highlight
     if (f.bingo && !f.landed && M.nearest && !M.diverted) {
       const [nx, ny] = mapXY(g, M.nearest.x, M.nearest.z, mx0, my0, mw, mh), pr = 9 + 4 * Math.sin(t * 6);
@@ -621,6 +645,12 @@
     // radar status chip (IN CELL / SCAN)
     UI.rrect(ctx, mx0 + 6, my0 + mh - 17, 52, 13, 5); ctx.fillStyle = (f.inStorm > 0.12) ? 'rgba(90,26,26,0.85)' : 'rgba(8,16,38,0.8)'; ctx.fill();
     UI.text(ctx, f.inStorm > 0.12 ? L('radar.inStorm') : L('radar.scanning'), mx0 + 32, my0 + mh - 7.5, AP.font(700, 8), f.inStorm > 0.12 ? '#ffd0c8' : C.teal, 'center');
+    // emergency ice-strip chip (highlights when a rescue landing is eligible: low fuel or storm exposure)
+    const iceRdy = AP.Mission.rescueEligible ? AP.Mission.rescueEligible(g, M, f, g.contract) : false, iceLbl = iceRdy ? L('ice.radarReady') : L('ice.radarStrips');
+    const iceW = UI.tw(ctx, iceLbl, AP.font(700, 8)) + 14;
+    UI.rrect(ctx, mx0 + mw - 6 - iceW, my0 + mh - 17, iceW, 13, 5); ctx.fillStyle = iceRdy ? 'rgba(16,66,84,0.9)' : 'rgba(8,16,38,0.8)'; ctx.fill();
+    ctx.strokeStyle = iceRdy ? 'rgba(130,225,255,0.85)' : 'rgba(130,225,255,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    UI.text(ctx, iceLbl, mx0 + mw - 6 - iceW / 2, my0 + mh - 7.5, AP.font(700, 8), iceRdy ? '#c9f2ff' : 'rgba(160,220,245,0.85)', 'center');
     // aircraft icon
     const [px, py] = mapXY(g, f.x, f.z, mx0, my0, mw, mh);
     ctx.save(); ctx.translate(px, py); ctx.rotate(f.yaw);
@@ -856,6 +886,18 @@
       ctx.beginPath(); ctx.moveTo(ax - ap.dirx * hl, ay - ap.dirz * hl); ctx.lineTo(ax + ap.dirx * hl, ay + ap.dirz * hl); ctx.stroke();
       UI.text(ctx, AP.D(ap.name), ax + 8, ay - 6, AP.font(700, 12), ap.id === M.destAp.id ? C.amberHi : C.cream, 'left');
     });
+    // emergency ice strips: dashed cyan bars with name + ❄ glyph
+    (D.ICE_STRIPS || []).forEach(st => {
+      const [ix, iy] = mapXY(g, st.x, st.z, mx0, my0, ms, ms), hl = st.len / (2 * D.MAP_HALF) * ms, dest = st.id === M.destAp.id;
+      ctx.save(); ctx.setLineDash([7, 5]); ctx.strokeStyle = dest ? '#9fe8ff' : 'rgba(160,228,255,0.9)'; ctx.lineWidth = dest ? 3.4 : 2.4;
+      ctx.beginPath(); ctx.moveTo(ix - st.dirx * hl, iy - st.dirz * hl); ctx.lineTo(ix + st.dirx * hl, iy + st.dirz * hl); ctx.stroke(); ctx.restore();
+      UI.text(ctx, '❄ ' + AP.D(st.name), ix + 8, iy + 12, AP.font(700, 10.5), dest ? '#c9f2ff' : 'rgba(180,230,255,0.9)', 'left');
+    });
+    (D.THERMALS || []).forEach(th => {
+      const [tx, ty] = mapXY(g, th.x, th.z, mx0, my0, ms, ms), rr = th.r / (2 * D.MAP_HALF) * ms;
+      ctx.beginPath(); ctx.arc(tx, ty, rr, 0, 6.2832); ctx.strokeStyle = 'rgba(130,245,210,0.5)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+      UI.text(ctx, '▲', tx, ty + 3.5, AP.font(700, 8.5), 'rgba(170,250,225,0.95)', 'center');
+    });
     if (f.bingo && !f.landed && M.nearest && !M.diverted) {
       const [nx, ny] = mapXY(g, M.nearest.x, M.nearest.z, mx0, my0, ms, ms); ctx.strokeStyle = C.red; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nx, ny, 22 + 5 * Math.sin(t * 6), 0, 6.2832); ctx.stroke();
     }
@@ -875,7 +917,14 @@
       UI.text(ctx, (dest ? '◆ ' : '· ') + AP.D(ap.name), lx, ly, AP.font(dest ? 700 : 600, 14), dest ? C.amberHi : C.cream, 'left');
       UI.text(ctx, d.toFixed(1) + ' ' + L('nm'), lx + 214, ly, AP.font(600, 13), C.dim, 'right'); ly += 23;
     });
-    ly += 8;
+    ly += 4;
+    UI.text(ctx, '❄ ' + L('ice.legend'), lx, ly, AP.font(700, 11), '#9fe8ff', 'left'); ly += 21;
+    (D.ICE_STRIPS || []).forEach(st => {
+      const d = Math.hypot(st.x - f.x, st.z - f.z) / 1852, dest = st.id === M.destAp.id, rescue = AP.Mission.rescueEligible && AP.Mission.rescueEligible(g, M, f, g.contract);
+      UI.text(ctx, (dest ? '◆ ' : '· ') + AP.D(st.name) + (dest && rescue ? ' ★' : ''), lx, ly, AP.font(dest ? 700 : 600, 12), dest ? (rescue ? C.teal : C.amberHi) : 'rgba(180,230,255,0.9)', 'left');
+      UI.text(ctx, d.toFixed(1) + ' ' + L('nm'), lx + 214, ly, AP.font(600, 11.5), C.dim, 'right'); ly += 20;
+    });
+    ly += 4;
     if (M.storm) { UI.chip(ctx, lx, ly, L('weather') + ': ' + L('storm') + ' ' + Math.round(M.storm.intensity * 100) + '%', C.amber, { fs: 12 }); ly += 32; }
     UI.text(ctx, L('ui.bigmapClose'), lx, my0 + ms - 14, AP.font(700, 13), C.amberHi, 'left');
   };

@@ -27,7 +27,7 @@
     const params = new URLSearchParams(window.location.search);
     const langParam = params.get('lang');
     G.shot = params.get('shot');
-    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map', 'school', 'letters', 'settings', 'hangar', 'feats', 'logbook'].indexOf(G.shot) < 0) G.shot = null;
+    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map', 'school', 'letters', 'settings', 'hangar', 'feats', 'logbook', 'league'].indexOf(G.shot) < 0) G.shot = null;
     G.noSave = !!G.shot;
     AP.DBG = params.get('dbg') || '';
     resize();
@@ -121,6 +121,7 @@
     else if (id.indexOf('card:') === 0) selectContract(parseInt(id.slice(5), 10));
     else if (id === 'hangar') { G.state = 'hangar'; AP.Audio.blip('click'); }
     else if (id === 'feats') { G.state = 'feats'; AP.Audio.blip('click'); }
+    else if (id === 'league') { G.state = 'league'; AP.Audio.blip('click'); }
     else if (id === 'map') { G.state = 'map'; AP.Audio.blip('click'); }
     else if (id.indexOf('node:') === 0) selectContract(parseInt(id.slice(5), 10));
     else if (id === 'school') { G.state = 'school'; AP.Audio.blip('click'); }
@@ -188,6 +189,7 @@
         else if (code === 'ArrowDown') selectContract(G.profile.selected + 1);
         else if (code === 'Enter') startSelected();
         else if (code === 'KeyH') G.onAction('hangar');
+        else if (code === 'KeyG') G.onAction('league');
         else if (code === 'KeyT') G.onAction('feats');
         else if (code === 'KeyM') G.onAction('map');
         else if (code === 'KeyF') G.onAction('school');
@@ -212,6 +214,9 @@
         break;
       case 'logbook':
         if (code === 'KeyB') gotoTitle();
+        break;
+      case 'league':
+        if (code === 'KeyG') gotoTitle();
         break;
       case 'map':
         if (code === 'KeyM') gotoTitle();
@@ -250,7 +255,7 @@
   function onEscape() {
     if (G.state === 'flight') { G.state = 'paused'; G.photo = false; }
     else if (G.state === 'paused') { G.state = 'flight'; G.photo = false; }
-    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'school' || G.state === 'letters' || G.state === 'settings' || G.state === 'logbook' || G.state === 'debrief') gotoTitle();
+    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'school' || G.state === 'letters' || G.state === 'settings' || G.state === 'logbook' || G.state === 'league' || G.state === 'debrief') gotoTitle();
   }
   function bindInput() {
     window.addEventListener('keydown', e => {
@@ -367,7 +372,7 @@
   }
   function updateCamera(dt) {
     const st = G.state;
-    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook') G.cam = camTitle();
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook' || st === 'league') G.cam = camTitle();
     else if (st === 'debrief') G.cam = camDebriefBg();
     else if (st === 'paused') {
       const pf = G.flight;
@@ -394,7 +399,7 @@
   }
   function buildScene(dt) {
     const st = G.state, f = G.flight;
-    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
+    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, thermals: D.THERMALS || [], livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
     // dynamic time-of-night: dusk -> deep night -> pre-dawn rim as the sortie progresses (title/staged flight stay peak night)
@@ -405,11 +410,11 @@
     }
     scene.todP = todP; scene.todDusk = todDusk; scene.todPre = todPre;
     if (st === 'debrief') scene.surge = 0.92;
-    else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook') scene.surge = G.mission ? 1.0 : 0.5;
+    else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook' || st === 'league') scene.surge = G.mission ? 1.0 : 0.5;
     else if (G.mission) { scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl; scene.dawn = G.contract && G.contract.dawn ? 1 : 0; }
     if (G.profile && G.profile.settings) { if (G.profile.settings.reduceFlash) scene.flashScale = 0.3; if (G.profile.settings.colorblind) scene.cb = true; }
     if (st === 'debrief' || !f) return scene;
-    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook') {
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook' || st === 'league') {
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
       scene.plane = planeVisual(f, 0.5 + 0.08 * Math.sin(G.time * 0.8), true);
       scene.plane.trails = null;
@@ -488,6 +493,8 @@
       AP.Mission.stageTitle(G); G.state = 'map'; G.profile.unlocked = 11; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision']; G.profile.selected = 5; G.profile.money = 1240; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper'];
     } else if (kind === 'settings') {
       AP.Mission.stageTitle(G); G.state = 'settings';
+    } else if (kind === 'league') {
+      AP.Mission.stageTitle(G); G.state = 'league';
     } else if (kind === 'logbook') {
       AP.Mission.stageTitle(G); G.state = 'logbook';
       Object.assign(G.profile.stats, { flights: 18, landings: 14, pay: 4820, bestGrade: 'A+', festival: 7, pbBeats: 4, whiteouts: 2, gates: 64, drops: 5, rivalWins: 9, bestScore: 96, grades: { 'A+': 5, A: 4, B: 3, C: 1, D: 1, F: 0 } });
@@ -594,6 +601,7 @@
     else if (st === 'letters') AP.Screens.drawLetters(ctx, G, false);
     else if (st === 'settings') AP.Screens.drawSettings(ctx, G);
     else if (st === 'logbook') AP.Screens.drawLogbook(ctx, G);
+    else if (st === 'league') AP.Screens.drawLeague(ctx, G);
     else if (st === 'flight' || st === 'paused') {
       if (st === 'paused' && G.photo) {
         // photo mode: HUD hidden for clean shots; only a tiny translucent hint pill remains

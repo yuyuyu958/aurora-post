@@ -91,19 +91,21 @@
       const wr = F.windRel(state), xwindKt = Math.abs(wr.cross), gustKt = state.gustKt || state.wind.kt || 0;
       const baseKt = state.wind.kt || gustKt, gustExcess = Math.max(0, gustKt - baseKt);
       const gustBonus = sink <= 2.6 && bankDeg <= 9 && xwindKt >= 4 && gustExcess >= 2 ? U.clamp((xwindKt * 0.5 + gustExcess * 0.5) / 11, 0, 1) : 0;
+      const iceStrip = !!rw.ap.ice;
       const g = F.gradeLanding({ sink, lateral: lat, zone, speed: state.speed, bank: bankDeg }, rw.ap.len, { bonus: gustBonus }, 1 + 0.05 * (state.gearTier || 0));
       let dmg = 0;
       if (sink > 2.2) dmg += Math.round((sink - 2.2) * 6);
       if (Math.abs(lat) > 22) dmg += 6;
+      if (iceStrip) { g.grade = 'D'; g.score = Math.min(g.score, 62); g.pts = g.pts || {}; dmg += sink > 1.6 ? 9 : 5; } // emergency ice strip: rough graded, capped at D
       state.damage = Math.min(100, state.damage + dmg);
       if (state.damage >= 100) { crash(state, 'crash.structure'); return; }
-      state.landed = true; state.rough = false; state.onGround = true; state.groundSpeed = state.speed;
+      state.landed = true; state.rough = iceStrip; state.onGround = true; state.groundSpeed = state.speed;
       state.y = rw.ap.elev + AP.PLANE_H; state.vy = 0; state.roll = 0; state.pitch = 0;
       state.yaw = U.rad(rw.ap.hdg + (dirSign < 0 ? 180 : 0));
       state.burstT = 0.95; // snow-spray burst timer (visual only)
       state.touchdown = {
         grade: g.grade, score: g.score, pts: g.pts, max: g.max, sink, lateral: lat, zone,
-        speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: rw.ap.id, rough: false, damage: dmg, dirSign,
+        speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: rw.ap.id, rough: iceStrip, iceStrip, damage: dmg, dirSign,
         xwindKt, gustKt, gustBonus
       };
       state.ev.landed = true;

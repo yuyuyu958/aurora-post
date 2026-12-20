@@ -11,12 +11,13 @@
   MS.SAVE_KEY = SAVE_KEY;
 
   // ---------------- Profile ----------------
+  MS.leagueDefault = function () { const pts = { you: 0 }; D.RIVALS.forEach(r => { pts[r.id] = 0; }); return { pts, rounds: 0, wins: 0, bestPos: 7, last: null }; };
   MS.newProfile = function () {
     return {
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0, wear: 0,
       upgrades: { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 },
       settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [],
-      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0, grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, lang: 'en', sound: true
+      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0, grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, league: MS.leagueDefault(), lang: 'en', sound: true
     };
   };
   // Upgrade tiers: accept legacy booleans (true -> tier 1) and clamp to 0..3.
@@ -33,6 +34,10 @@
     if (!p.pb) p.pb = {};
     if (!p.livery) p.livery = 'classic_red';
     if (p.wear === undefined) p.wear = 0;
+    if (!p.league || typeof p.league !== 'object') p.league = MS.leagueDefault();
+    if (!p.league.pts) p.league.pts = {};
+    ['you'].concat(D.RIVALS.map(r => r.id)).forEach(k => { if (p.league.pts[k] === undefined) p.league.pts[k] = 0; });
+    if (p.league.rounds === undefined) p.league.rounds = 0; if (p.league.wins === undefined) p.league.wins = 0; if (!p.league.bestPos) p.league.bestPos = 7;
     if (!Array.isArray(p.liveries)) p.liveries = [];
     if (!p.stats) p.stats = {};
     const st = p.stats, defs = { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0 };
@@ -48,6 +53,32 @@
     for (let i = 0; i < dateStr.length; i++) { h ^= dateStr.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
     return { date: dateStr, seed: h, idx: h % D.CONTRACTS.length };
   };
+  // Rival League: deterministic rival of the day + seeded field finishing times + standings table
+  MS.rivalOfDayIdx = function (dateStr) {
+    const str = 'league:' + (dateStr || '2026-01-01'); let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h % D.RIVALS.length;
+  };
+  MS.rivalOfDay = function (dateStr) { return D.RIVALS[MS.rivalOfDayIdx(dateStr)]; };
+  MS.leagueRace = function (G, c, idx, finishTime, dateStr) {
+    const rdIdx = MS.rivalOfDayIdx(dateStr), field = D.RIVALS.map((r, ri) => {
+      const rng = U.rng(7100 + idx * 53 + ri * 101), t = Math.max(40, c.par * r.pace * (0.94 + rng() * 0.10) * (ri === rdIdx ? 0.985 : 1));
+      return { id: r.id, time: Math.round(t * 10) / 10, you: false };
+    });
+    field.push({ id: 'you', time: Math.round(Math.max(1, finishTime) * 10) / 10, you: true });
+    field.sort((a, b) => a.time - b.time || (a.you ? -1 : b.you ? 1 : 0));
+    const pos = field.findIndex(e => e.you) + 1, pts = D.LEAGUE_PTS[pos - 1] || 0;
+    return { field, rdIdx, rivalDay: D.RIVALS[rdIdx], pos, of: field.length, pts };
+  };
+  MS.leagueTable = function (G) {
+    const pts = (G.profile && G.profile.league && G.profile.league.pts) || {};
+    const rows = D.RIVALS.map(r => ({ id: r.id, rival: r, you: false, pts: pts[r.id] || 0, name: r.name, col: r.col, livery: r.livery }));
+    rows.push({ id: 'you', rival: null, you: true, pts: pts.you || 0, name: { en: 'YOU', zh: '你' }, col: [1.0, 0.82, 0.38], livery: (G.profile && G.profile.livery) || 'classic_red' });
+    rows.sort((a, b) => b.pts - a.pts || (a.you ? -1 : b.you ? 1 : 0));
+    return rows;
+  };
+  MS.leagueRank = function (G) { const rows = MS.leagueTable(G); for (let i = 0; i < rows.length; i++) if (rows[i].you) return { rank: i + 1, of: rows.length, pts: rows[i].pts, rows }; return { rank: rows.length, of: rows.length, pts: 0, rows }; };
+
   // Drifting storm cells: two seeded cells per contract (deterministic closed-form drift -> sim-safe)
   MS.cellsFor = function (idx) {
     const r = U.rng(3300 + idx * 97), route = MS.buildRoute(D.CONTRACTS[idx], idx), cells = [];
@@ -122,6 +153,34 @@
       if (d < bd) { bd = d; best = a; }
     }
     return best;
+  };
+
+  // Emergency landing sites: nearest lit strip OR ice strip, plus wind-layer / thermal helpers.
+  MS.nearestSite = function (f) {
+    let best = D.AIRPORTS[0], bd = 1e12; const all = D.AIRPORTS.concat(D.ICE_STRIPS || []);
+    for (let i = 0; i < all.length; i++) { const a = all[i], d = Math.hypot(f.x - a.x, f.z - a.z); if (d < bd) { bd = d; best = a; } }
+    return best;
+  };
+  MS.nearestIce = function (f) {
+    let strip = null, bd = 1e12; (D.ICE_STRIPS || []).forEach(a => { const d = Math.hypot(f.x - a.x, f.z - a.z); if (d < bd) { bd = d; strip = a; } });
+    return { strip, distM: bd };
+  };
+  MS.rescueEligible = function (G, M, f, c) {
+    M = M || (G && G.mission); f = f || (G && G.flight); c = c || (G && G.contract); if (!M || !f || !c) return false;
+    return (f.fuel <= 25) || ((M.stormT || 0) >= 2) || ((f.inStorm || 0) > 0.12) || !!f.bingo || c.id === 'storm-front' || c.type === 'storm';
+  };
+  MS.windLayer = function (agl) {
+    const Ls = D.WIND_LAYERS, a = Math.max(0, agl || 0);
+    for (let i = 0; i < Ls.length; i++) if (a < Ls[i].top) return Object.assign({ idx: i }, Ls[i]);
+    return Object.assign({ idx: Ls.length - 1 }, Ls[Ls.length - 1]);
+  };
+  MS.thermalAt = function (f) {
+    let best = null, bth = 0;
+    (D.THERMALS || []).forEach(th => {
+      const dist = Math.hypot(f.x - th.x, f.z - th.z);
+      if (dist < th.r && (f.agl || 0) < th.top) { const k = (1 - U.smooth(th.r * 0.42, th.r, dist)) * (1 - U.smooth(th.top * 0.72, th.top, f.agl || 0)); if (k > bth) { bth = k; best = th; } }
+    });
+    return { th: bth, def: best };
   };
 
   // ---------------- Route builder: quadratic Bezier from departure to 1.5 km finals, bent away from storms ----------------
@@ -296,6 +355,7 @@
     G.mission = M; G.flight.landingLight = true; G.lesson = null; G.freeFlight = false;
     M.morale = 50; M.diff = MS.diff(G); M.lampsTier = MS.upTier(G.profile, 'lamps'); M.streak = 0; M.bestStreak = 0; M.streakPts = 0; G.achToast = null;
     M.navOnT = 0; M.turbMax = 0; M.cargoDef = MS.cargoOf(c);
+    M.stormT = 0; M.thermalT = 0; M.thermalCool = 0; M.inThermal = 0; M.thermalLift = 0; M.thermalDef = null;
     G.navIdx = Math.max(0, D.NAV.findIndex(nb => nb.id === c.from)); G.morse = null; G.navNext = 1.0; // default VOR tuned to departure station
     M.festivalRings = 0; M.festivalUp = false; M.cells = MS.cellsFor(idx); M.cellState = { inCell: false, threadT: 0, threads: 0 }; M.effStorm = null;
     M.rival = buildRival(c, idx, route); M.rival.pos = rivalPosAt(M.rival, 0);
@@ -337,6 +397,7 @@
     G.mission = M; G.radio = []; G.freeFlight = true; G.lesson = null;
     MS.radio(G, 'radio.free', {});
     G.navIdx = 0; M.navOnT = 0; M.turbMax = 0; M.cargoDef = null; G.morse = null; G.navNext = 1.0;
+    M.stormT = 0; M.thermalT = 0; M.thermalCool = 0; M.inThermal = 0; M.thermalLift = 0; M.thermalDef = null;
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.dropRequested = false;
     return M;
   };
@@ -432,7 +493,7 @@
   MS.divert = function (G) {
     const M = G.mission, f = G.flight;
     if (!M || !f || f.crashed || f.landed || M.phase === 'done') return false;
-    const near = MS.nearestAirport(f);
+    const near = MS.nearestSite(f);
     if (M.diverted && M.destAp.id === near.id) return false;
     M.diverted = true; M.destAp = near; M.towerAnnounced = false;
     while (M.idx < M.items.length - 1) M.idx++;
@@ -511,8 +572,21 @@
     if (M.storm) { const d0 = Math.hypot(f.x - M.storm.x, f.z - M.storm.z); effBest = (1 - U.smooth(M.storm.r * 0.52, M.storm.r * 1.04, d0)) * M.storm.intensity; }
     if (M.cells) for (let ci = 0; ci < M.cells.length; ci++) { const cell = M.cells[ci], cp = MS.cellAt(cell, M.time), dc = Math.hypot(f.x - cp.x, f.z - cp.z), inf = (1 - U.smooth(cell.r * 0.52, cell.r * 1.04, dc)) * cell.intensity; if (inf > effBest) { effBest = inf; effStorm = { x: cp.x, z: cp.z, r: cell.r, intensity: cell.intensity }; } }
     M.effStorm = effStorm;
-    F.update(f, inp, dt, { wind: { dir: c.wind.dir, kt: c.wind.kt * wMul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul, heavy: M.cargoDef && M.cargoDef.heavy ? 1 : 0 });
+    const wl = MS.windLayer(f.agl);
+    F.update(f, inp, dt, { wind: { dir: c.wind.dir + wl.dirOff, kt: c.wind.kt * wMul * wl.mul }, storm: effStorm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul, heavy: M.cargoDef && M.cargoDef.heavy ? 1 : 0 });
+    M.windLayer = wl.id;
     updateRivalAndEmg(G, M, f, c, dt);
+    // thermal columns: gentle free lift over the islands (visible shimmer + circling birds in the renderer)
+    M.thermalCool = Math.max(0, (M.thermalCool || 0) - dt);
+    const thNow = MS.thermalAt(f);
+    if (!f.crashed && !f.landed && !f.onGround && thNow.th > 0.04) {
+      const lift = thNow.th * (2.15 + 0.35 * Math.sin(M.time * 1.4));
+      f.y += lift * dt; f.vy = (f.vy || 0) + lift * 0.2 * dt;
+      M.inThermal = thNow.th; M.thermalLift = lift; M.thermalDef = thNow.def;
+      if (thNow.th > 0.12) M.thermalT = (M.thermalT || 0) + dt;
+      if (M.thermalCool <= 0) { M.thermalCool = 22; M.flags.thermalSeen = true; MS.event(M, 'good', 'ev.thermal', { ap: AP.D(thNow.def.name) }); MS.radio(G, 'radio.wrenThermal', {}); MS.morale(G, 4); }
+    } else { M.inThermal = 0; M.thermalLift = 0; }
+    if (!f.crashed && !f.onGround && ((f.inStorm || 0) > 0.05 || (f.turb || 0) > 0.45)) M.stormT = (M.stormT || 0) + dt;
     if (!M.free && !M.lesson) {
       M.turbMax = Math.max(M.turbMax || 0, f.turb || 0);
       // beacon-guided arrival tracking: tuned VOR matches destination and the aircraft stays inside the localiser corridor
@@ -573,12 +647,12 @@
     if (e.lift) { MS.event(M, 'good', 'ev.liftoff', { ap: AP.D(MS.apById(c.from).name) }); G.toast('ok'); e.lift = false; MS.radio(G, 'radio.wrenLift', {}); MS.morale(G, 4); }
     if (e.overheat) { MS.event(M, 'warn', 'ev.overheat'); G.toast('warn'); e.overheat = false; }
     if (e.flameout) { MS.event(M, 'bad', 'ev.fuelOut'); G.toast('warn'); e.flameout = false; }
-    if (e.bingo) { const near = MS.nearestAirport(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); MS.radio(G, 'radio.bingo', { ap: AP.D(near.name) }); MS.radio(G, 'radio.wrenLowFuel', {}); MS.morale(G, -3); G.toast('warn'); e.bingo = false; }
+    if (e.bingo) { const near = MS.nearestSite(f); MS.event(M, 'warn', 'ev.bingo', { p: Math.round(f.fuel), ap: AP.D(near.name) }); MS.radio(G, 'radio.bingo', { ap: AP.D(near.name) }); MS.radio(G, 'radio.wrenLowFuel', {}); MS.morale(G, -3); G.toast('warn'); e.bingo = false; }
     if (e.shed) {
       M.flags.iceShed = true; MS.event(M, 'good', 'ev.iceShed', { p: Math.round(f.ice * 100) }); G.toast('ok'); e.shed = false; MS.radio(G, 'radio.wrenIced', {}); MS.morale(G, 6); grantLive(G, 'ice_pilot');
     }
     if (f.ice > 0.45 && !M.flags.icePeak) { M.flags.icePeak = true; MS.event(M, 'warn', 'ev.icePeak', { p: Math.round(f.peakIce * 100) }); MS.radio(G, 'radio.ice', {}); MS.radio(G, 'radio.wrenIcing', {}); MS.morale(G, -4); G.toast('warn'); }
-    if (f.bingo && !M.diverted) M.nearest = MS.nearestAirport(f);
+    if (f.bingo && !M.diverted) M.nearest = MS.nearestSite(f);
 
     // --- crash / landing / rollout transitions ---
     if (f.crashed) {
@@ -599,6 +673,13 @@
         MS.event(M, bt ? 'good' : 'info', bt ? 'ev.rivalWin' : 'ev.rivalLose', { t: U.fmtTimeT(gapS) });
       }
       if (ap && ap.id !== M.destAp.id) M.landedOther = true;
+      if (td && td.iceStrip && ap) {
+        const rescue = MS.rescueEligible(G, M, f, c);
+        M.flags.iceLanded = true; M.flags.rescueLanding = rescue;
+        MS.event(M, 'warn', 'ev.iceStrip', { ap: AP.D(ap.name) });
+        if (rescue) { MS.radio(G, 'radio.wrenIceRescue', {}); MS.event(M, 'good', 'ev.rescue', { ap: AP.D(ap.name) }); MS.morale(G, 8); G.toast('ok'); }
+        else { MS.radio(G, 'radio.wrenIceLanded', {}); MS.morale(G, -4); G.toast('warn'); }
+      }
       MS.sample(M, f, true);
     }
     if (M.phase === 'rollout') {
@@ -694,6 +775,8 @@
     const dropNeeded = M.dropNeeded, dropOk = M.dropsOk >= dropNeeded;
     const lines = [];
     const base = c.pay;
+    const leagueDate = (G.daily && G.daily.idx === G.contractIdx) ? G.daily.date : MS.todayStr();
+    const league = MS.leagueRace(G, c, G.contractIdx, landed && !crashed ? M.time : c.par * 4, leagueDate);
     const rivalTime = M.rival ? M.rival.time : MS.rivalTime(c, G.contractIdx);
     const beatRival = !crashed && landed && M.time <= rivalTime;
     const timeBonus = (ratio) => ratio <= 1 ? 0.15 : -Math.min(0.3, (ratio - 1) * 0.5);
@@ -725,8 +808,12 @@
       if (cgF.volatile && (f.peakIce || 0) < 0.1) lines.push({ key: 'pay.volatile', amt: Math.round(base * 0.07), args: {} });
       const navT = D.NAV[((G.navIdx || 0) % D.NAV.length)], navGuided = !!(landed && td && !td.rough && navT && M.destAp && navT.ap === M.destAp.id && (M.navOnT || 0) >= 1.0);
       if (navGuided) lines.push({ key: 'pay.nav', amt: Math.round(base * 0.03), args: { b: navT.letter } });
+      const icePay = !!(td && td.iceStrip), rescuePay = icePay && MS.rescueEligible(G, M, f, c);
+      if (rescuePay) lines.push({ key: 'pay.rescue', amt: Math.round(base * 0.12), args: { ap: M.landedAp ? AP.D(M.landedAp.name) : 'ice strip' } });
+      if ((M.thermalT || 0) >= 3) lines.push({ key: 'pay.soaring', amt: Math.round(base * 0.04), args: { t: Math.round(M.thermalT) } });
       lines.push({ key: 'pay.fuel', amt: -(Math.round(f.fuelUsed * 1.2) + 10) });
     }
+    lines.push({ key: 'pay.league', amt: 0, pts: league.pts, args: { pos: league.pos, n: league.of, r: AP.D(league.rivalDay.name) } });
     // difficulty pay multiplier (Calm 0.85x / Standard 1.0x / Storm 1.25x), shown as a ledger line next to base pay
     const diffObj = MS.diff(G);
     if (!crashed && diffObj.pay !== 1) {
@@ -764,9 +851,12 @@
     const newFeats = [];
     if (!G.shotStaged) {
       p.stats.flights++;
+      const iceDone = completed && td && td.iceStrip;
       if (onRunway) {
         p.stats.landings++;
         if (!p.stats.bestGrade || ['F', 'D', 'C', 'B', 'A', 'A+'].indexOf(td.grade) > ['F', 'D', 'C', 'B', 'A', 'A+'].indexOf(p.stats.bestGrade)) p.stats.bestGrade = td.grade;
+      }
+      if (onRunway || iceDone) {
         if (p.done.indexOf(c.id) < 0) p.done.push(c.id);
         p.unlocked = Math.max(p.unlocked, Math.min(D.CONTRACTS.length, G.contractIdx + 2));
       }
@@ -806,6 +896,9 @@
       p.stats.festival = (p.stats.festival || 0) + (M.festivalRings || 0);
       p.stats.pbBeats = (p.stats.pbBeats || 0) + (pbNew && pbOld ? 1 : 0);
       p.stats.whiteouts = (p.stats.whiteouts || 0) + (M.flags.whiteoutPass ? 1 : 0);
+      const lgP = p.league; league.field.forEach((e, i) => { lgP.pts[e.id] = (lgP.pts[e.id] || 0) + (D.LEAGUE_PTS[i] || 0); });
+      lgP.rounds = (lgP.rounds || 0) + 1; if (league.pos === 1) lgP.wins = (lgP.wins || 0) + 1; lgP.bestPos = Math.min(lgP.bestPos || 7, league.pos);
+      lgP.last = { contractIdx: G.contractIdx, pos: league.pos, pts: league.pts, date: leagueDate, rd: league.rivalDay.id };
       MS.saveProfile(p);
     } else {
       p.money += total; p.stats.pay += total;
@@ -832,6 +925,8 @@
       cargoType: (c.cargoType || 'letters'), navOnT: Math.round(M.navOnT || 0), navGuided: !!(M.destAp && D.NAV[((G.navIdx || 0) % D.NAV.length)] && D.NAV[((G.navIdx || 0) % D.NAV.length)].ap === M.destAp.id), wearAfter: p.wear || 0,
       stormThreads, bestStreak: M.bestStreak || 0, streakPts: M.streakPts || 0, landStreak: p.stats ? (p.stats.landStreak || 0) : 0, landStreakBest: p.stats ? (p.stats.landStreakBest || 0) : 0,
       morale: M.morale === undefined ? 50 : M.morale, moralePct: Math.max(0, Math.round(((M.morale === undefined ? 50 : M.morale) - 60) / 40 * 100)),
+      league: { pos: league.pos, of: league.of, pts: league.pts, rivalDayId: league.rivalDay.id, youTotal: p.league.pts.you || 0, rounds: p.league.rounds || 0 },
+      iceStrip: !!(td && td.iceStrip), rescue: !!(td && td.iceStrip && MS.rescueEligible(G, M, f, c)), thermalT: Math.round(M.thermalT || 0),
       daily: (G.daily && G.daily.idx === G.contractIdx) ? { date: G.daily.date, seed: G.daily.seed, idx: G.daily.idx } : null,
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
     };
@@ -865,6 +960,8 @@
 
   MS.stageTitle = function (G) {
     MS.startSortie(G, 0, { staged: true });
+    MS.ensureSettings(G.profile);
+    G.profile.league = { pts: { you: 44, vesper: 41, kate: 33, juno: 28, skye: 24, moor: 19, rook: 15 }, rounds: 5, wins: 1, bestPos: 1, last: null };
     const f = G.flight, ap = MS.apById('haven');
     const u = -ap.len * 0.23;
     f.x = ap.x + ap.dirx * u; f.z = ap.z + ap.dirz * u; f.y = ap.elev + AP.PLANE_H; f.yaw = U.rad(ap.hdg);
@@ -886,6 +983,7 @@
     G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.festival', args: {}, t: 150 }, { key: 'radio.wrenFestival', args: {}, t: 152 }];
     M.morale = 86; M.streak = 4; M.bestStreak = 4; M.streakPts = 1;
     G.navIdx = 1; M.navOnT = 1.4; M.navIdentPulse = st.time; G.morse = null; G.navNext = 99; // VOR tuned to destination Kestrel, on localiser
+    M.inThermal = 0.82; M.thermalT = 5.4; M.thermalLift = 2.3; M.thermalDef = D.THERMALS[0]; M.stormT = 3; M.windLayer = MS.windLayer(f.agl).id; // thermal soaring + ridge layer for the HUD
     M.surgeGates = 1; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 2; // staged at t=168 s on the surge crest: harbour festival under way
     if (M.cellState) { M.cellState.threads = 1; M.cellState.inCell = false; }
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
@@ -987,7 +1085,8 @@
       { key: 'pay.stormThread', amt: 14, args: { n: 1 } },
       { key: 'pay.gust', amt: 9, args: { x: 9, g: 15 } },
       { key: 'pay.nav', amt: 10, args: { b: 'K' } },
-      { key: 'pay.fuel', amt: -137, args: {} }
+      { key: 'pay.fuel', amt: -137, args: {} },
+      { key: 'pay.league', amt: 0, pts: 14, args: { pos: 2, n: 7, r: AP.D(MS.rivalOfDay(MS.todayStr()).name) } }
     ];
     const report = {
       contractIdx: idx, c, time: T_, par: c.par, grade: 'A', score: 86, pts, max: maxPts, td, events, samples,
@@ -997,11 +1096,13 @@
       rankBefore: 0, rankAfter: 0, rankUp: false, cleanGates: true, ringsHit: totalGates, totalGates, dropsOk: 0, dropNeeded: 0,
       diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, gustPeak: 15,
       rival: { time: 304, beat: true, gap: -12 }, letter: D.LETTERS[0], morale: 88, moralePct: 70, bestStreak: 4, streakPts: 1, landStreak: 3, landStreakBest: 5, cargoType: 'letters', navOnT: 2, navGuided: true, wearAfter: 12,
+      league: { pos: 2, of: 7, pts: 14, rivalDayId: MS.rivalOfDayIdx(MS.todayStr()), youTotal: 44, rounds: 5 }, iceStrip: false, rescue: false, thermalT: 0,
       pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) {
       G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper']; G.profile.unlocked = 4;
       MS.ensureSettings(G.profile); G.profile.pb['first-light'] = { time: 292, grade: 'A', samples: [[0, 2320, 259, -1780], [60, 2210, 720, -2140], [120, 2540, 900, -2520], [292, 2543, 12, -1993]] };
+      G.profile.league = { pts: { you: 44, vesper: 41, kate: 33, juno: 28, skye: 24, moor: 19, rook: 15 }, rounds: 5, wins: 1, bestPos: 1, last: { contractIdx: 0, pos: 2, pts: 14, date: MS.todayStr(), rd: MS.rivalOfDay(MS.todayStr()).id } };
     }
     G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
     return report;

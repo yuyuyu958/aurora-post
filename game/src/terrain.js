@@ -55,9 +55,27 @@
         }
       }
     }
+    const IS = D.ICE_STRIPS || [];
+    for (let i = 0; i < IS.length; i++) {
+      const ap = IS[i];
+      const dx = x - ap.x, dz = z - ap.z;
+      const u = dx * ap.dirx + dz * ap.dirz, v = dx * ap.rx + dz * ap.rz;
+      const du = Math.abs(u) - ap.len * 0.5, dv = Math.abs(v) - PAD_HALF_W;
+      if (du < PAD_BLEND && dv < PAD_BLEND) {
+        const d = Math.hypot(du > 0 ? du : 0, dv > 0 ? dv : 0);
+        h = h + (ap.elev - h) * (1 - U.smooth(0, PAD_BLEND, d));
+      }
+      if (h > ap.elev) {
+        const cu = Math.abs(u) - ap.len * 0.5 - 300, cv = Math.abs(v) - 54;
+        if (cu < 130 && cv < 130) {
+          const cd = Math.hypot(cu > 0 ? cu : 0, cv > 0 ? cv : 0);
+          h += (Math.min(h, ap.elev - 1) - h) * (1 - U.smooth(0, 130, cd));
+        }
+      }
+    }
     return h;
   };
-  T.groundAt = function (x, z) { const h = T.heightAt(x, z); return h > 0 ? h : 0; };
+  T.groundAt = function (x, z) { const h = T.heightAt(x, z); return h > 0 ? h : 0; }
   T.rawGround = function (x, z) { const h = T.baseHeight(x, z); return h > 0 ? h : 0; };
 
   // Which runway (if any) covers this point? Returns {ap, u, v} with u along the runway, v across (+ = right of landing dir).
@@ -68,6 +86,13 @@
       const dx = x - ap.x, dz = z - ap.z;
       const u = dx * ap.dirx + dz * ap.dirz, v = dx * ap.rx + dz * ap.rz;
       if (Math.abs(u) <= ap.len * 0.5 + 14 && Math.abs(v) <= ap.wid * 0.5 + 6) return { ap, u, v };
+    }
+    const IS = D.ICE_STRIPS || [];
+    for (let i = 0; i < IS.length; i++) {
+      const ap = IS[i];
+      const dx = x - ap.x, dz = z - ap.z;
+      const u = dx * ap.dirx + dz * ap.dirz, v = dx * ap.rx + dz * ap.rz;
+      if (Math.abs(u) <= ap.len * 0.5 + 12 && Math.abs(v) <= ap.wid * 0.5 + 6) return { ap, u, v, ice: true };
     }
     return null;
   };
@@ -88,6 +113,17 @@
       const n = Math.round(U.wrap360(ap.hdg) / 10);
       ap.rwyNum = String(n === 0 ? 36 : n).padStart(2, '0');
     }
+    const IS = D.ICE_STRIPS || [];
+    for (let i = 0; i < IS.length; i++) {
+      const ap = IS[i];
+      ap.dirx = Math.sin(U.rad(ap.hdg)); ap.dirz = -Math.cos(U.rad(ap.hdg));
+      ap.rx = Math.cos(U.rad(ap.hdg)); ap.rz = Math.sin(U.rad(ap.hdg));
+      ap.elev = Math.max(7, T.baseHeight(ap.x, ap.z));
+      ap.thrX = ap.x - ap.dirx * ap.len * 0.5; ap.thrZ = ap.z - ap.dirz * ap.len * 0.5;
+      ap.papiX = ap.thrX + ap.dirx * 100 - ap.rx * 26; ap.papiZ = ap.thrZ + ap.dirz * 100 - ap.rz * 26; ap.papiY = ap.elev + 1.2;
+      ap.rwyNum = 'ICE';
+    }
+    (D.THERMALS || []).forEach(th => { th.gy = T.groundAt(th.x, th.z); });
     D.LIGHTHOUSES.forEach(l => { l.y = Math.max(5, T.heightAt(l.x, l.z)); });
     D.TURBINES.forEach(t => { t.y = Math.max(4, T.heightAt(t.x, t.z)); });
     D.MASTS.forEach(m => { m.y = Math.max(3, T.heightAt(m.x, m.z)); });
