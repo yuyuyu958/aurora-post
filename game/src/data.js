@@ -88,10 +88,28 @@
   D.TURBINES = [{ x: -3140, z: 2790 }, { x: -3010, z: 2725 }, { x: -2880, z: 2685 }];
   D.MASTS = [{ x: 640, z: 3980, h: 82 }, { x: -2760, z: -3120, h: 64 }, { x: -2440, z: 3040, h: 58 }];
 
+  // ---- Cargo classes: real handling rules per contract ----
+  D.CARGO = {
+    letters: { name: { en: 'Letters', zh: '信件' }, short: { en: 'LETTERS', zh: '信件' }, desc: { en: 'Standard mail sacks — no handling bonus or penalty.', zh: '普通邮袋——无额外奖惩。' } },
+    medicine: { name: { en: 'Medicine (fragile)', zh: '药品（易碎）' }, short: { en: 'MED', zh: '药品' }, fragile: true, desc: { en: 'Fragile: hard landings or heavy turbulence cut pay.', zh: '易碎：重着陆或剧烈颠簸会扣减报酬。' } },
+    fish: { name: { en: 'Fish (perishable)', zh: '鲜鱼（易腐）' }, short: { en: 'FISH', zh: '鲜鱼' }, perish: true, desc: { en: 'Perishable: bonus decays with flight time.', zh: '易腐：奖励随飞行时间递减。' } },
+    parts: { name: { en: 'Machine parts (heavy)', zh: '机械零件（重货）' }, short: { en: 'PARTS', zh: '零件' }, heavy: true, desc: { en: 'Heavy: slower climb and +10% fuel burn.', zh: '重货：爬升更慢，油耗 +10%。' } },
+    fireworks: { name: { en: 'Fireworks (volatile)', zh: '烟花（易燃）' }, short: { en: 'FIREWORKS', zh: '烟花' }, volatile: true, desc: { en: 'Volatile: bonus if delivered without wing icing.', zh: '易燃：机翼未结冰送达可获奖励。' } }
+  };
+  // ---- NAV beacons: VOR-style stations at each island airport (tune with N) ----
+  D.NAV = [
+    { id: 'haven', ap: 'haven', letter: 'H', morse: '....', x: 900, z: 3900, name: { en: 'Havenport VOR', zh: '港湾镇导航台' } },
+    { id: 'kestrel', ap: 'kestrel', letter: 'K', morse: '-.-', x: 2500, z: -2300, name: { en: 'Kestrel Cay VOR', zh: '红隼礁导航台' } },
+    { id: 'lowmoor', ap: 'lowmoor', letter: 'L', morse: '.-..', x: -2600, z: 3100, name: { en: 'Lowmoor VOR', zh: '低沼导航台' } },
+    { id: 'skarn', ap: 'skarn', letter: 'S', morse: '...', x: -2900, z: -500, name: { en: 'Skarn Shelf VOR', zh: '斯卡尔导航台' } },
+    { id: 'drift', ap: 'drift', letter: 'D', morse: '-..', x: 4200, z: 1100, name: { en: 'Drift Atoll VOR', zh: '浮冰导航台' } },
+    { id: 'frost', ap: 'frost', letter: 'F', morse: '..-.', x: -3100, z: -3100, name: { en: 'Frosthollow VOR', zh: '霜谷导航台' } }
+  ];
+
   // ---- Contracts (sorties). Wind direction is where the wind comes FROM (aviation convention). ----
   D.CONTRACTS = [
     {
-      id: 'first-light', type: 'gates', from: 'haven', to: 'kestrel', gates: 5, drops: [],
+      id: 'first-light', cargoType: 'letters', type: 'gates', from: 'haven', to: 'kestrel', gates: 5, drops: [],
       pay: 480, par: 320, cargo: 180, wind: { dir: 250, kt: 6 }, bend: 420,
       storm: { x: -2300, z: 520, r: 1400, intensity: 0.55, drift: [0, 0] },
       name: { en: 'First Light Run', zh: '破晓首航' },
@@ -99,28 +117,28 @@
         zh: '载着傍晚的第一袋邮件向北穿过五道极光闸门，抵达红隼礁。留意左舷外的风暴锋面。' }
     },
     {
-      id: 'lowmoor-drop', type: 'drop', from: 'haven', to: 'lowmoor', gates: 3, drops: [{ t: 0.68, x: -2330, z: 3330 }],
+      id: 'lowmoor-drop', cargoType: 'medicine', type: 'drop', from: 'haven', to: 'lowmoor', gates: 3, drops: [{ t: 0.68, x: -2330, z: 3330 }],
       pay: 560, par: 300, cargo: 220, wind: { dir: 300, kt: 9 }, bend: -360, storm: null,
       name: { en: 'Lowmoor Drop', zh: '低沼空投' },
       desc: { en: 'Bank west along the coast and drop the medical pouch inside the lit zone at Lowmoor. Low, slow and on target.',
         zh: '沿西海岸转向，在低沼镇灯光区内投下医疗邮包。又低又稳，正中目标。' }
     },
     {
-      id: 'keepers-relief', type: 'lighthouse', from: 'kestrel', to: 'drift', gates: 3, drops: [],
+      id: 'keepers-relief', cargoType: 'fish', type: 'lighthouse', from: 'kestrel', to: 'drift', gates: 3, drops: [],
       pay: 640, par: 310, cargo: 160, wind: { dir: 40, kt: 11 }, bend: -380, storm: null,
       name: { en: "Keeper's Relief", zh: '灯塔补给' },
       desc: { en: 'Night relief for the Drift Atoll light: lamps, letters and a hot meal. Land on the short 440-metre strip beside the beam.',
         zh: '为浮冰灯塔送去灯油、信件与热饭。降落在光束旁仅 440 米的短跑道上。' }
     },
     {
-      id: 'aurora-circuit', type: 'gates', from: 'kestrel', to: 'lowmoor', gates: 6, drops: [],
+      id: 'aurora-circuit', cargoType: 'letters', type: 'gates', from: 'kestrel', to: 'lowmoor', gates: 6, drops: [],
       pay: 720, par: 360, cargo: 200, wind: { dir: 320, kt: 10 }, bend: 480, storm: null,
       name: { en: 'Aurora Circuit', zh: '极光环线' },
       desc: { en: 'A sweeping six-gate circuit across the heart of the archipelago, from Kestrel Cay to the Lowmoor coast.',
         zh: '六道极光闸门横贯群岛腹地，从红隼礁一路飞到低沼海岸。' }
     },
     {
-      id: 'storm-front', type: 'storm', from: 'lowmoor', to: 'frost', gates: 4, drops: [],
+      id: 'storm-front', cargoType: 'parts', type: 'storm', from: 'lowmoor', to: 'frost', gates: 4, drops: [],
       pay: 880, par: 330, cargo: 240, wind: { dir: 20, kt: 14 }, bend: -420,
       storm: { x: -1500, z: 200, r: 1700, intensity: 1.0, drift: [-2.2, 0.8] },
       name: { en: 'Storm Front Express', zh: '风暴快线' },
@@ -128,14 +146,14 @@
         zh: '锋面正在移动，机翼会不断结冰：下降高度除冰，或者先到机库装上除冰套。' }
     },
     {
-      id: 'skarn-precision', type: 'precision', from: 'frost', to: 'skarn', gates: 3, drops: [],
+      id: 'skarn-precision', cargoType: 'medicine', type: 'precision', from: 'frost', to: 'skarn', gates: 3, drops: [],
       pay: 840, par: 300, cargo: 140, wind: { dir: 150, kt: 8 }, bend: 350, storm: null,
       name: { en: 'Skarn Shelf Precision', zh: '雪岭精准降落' },
       desc: { en: 'A 500-metre shelf cut into a snowbound ridge. Keep it centred and make the touchdown whisper-soft.',
         zh: '海拔极高的雪山台地，跑道仅 500 米。保持中线，让接地轻如落雪。' }
     },
     {
-      id: 'bingo-drift', type: 'gates', from: 'skarn', to: 'drift', gates: 4, drops: [],
+      id: 'bingo-drift', cargoType: 'fish', type: 'gates', from: 'skarn', to: 'drift', gates: 4, drops: [],
       pay: 760, par: 290, cargo: 150, wind: { dir: 220, kt: 13 }, bend: -480,
       storm: { x: -500, z: 300, r: 1300, intensity: 0.5, drift: [0, 0] },
       name: { en: 'Bingo over Drift', zh: '浮冰环礁告急' },
@@ -143,7 +161,7 @@
         zh: '逆风长距离跨海。盯紧油表：一旦燃油告急，按 V 备降到最近的灯光跑道。' }
     },
     {
-      id: 'night-owl', type: 'storm', from: 'haven', to: 'frost', gates: 5, drops: [],
+      id: 'night-owl', cargoType: 'letters', type: 'storm', from: 'haven', to: 'frost', gates: 5, drops: [],
       pay: 940, par: 340, cargo: 210, wind: { dir: 350, kt: 12 }, bend: 440,
       storm: { x: -700, z: -300, r: 1600, intensity: 0.85, drift: [1.4, -0.8] },
       name: { en: 'Night Owl Charter', zh: '夜枭包机' },
@@ -151,14 +169,14 @@
         zh: '横跨整条海岸线的包机航线，活动锋面正切过航路。除冰套或冷静的头脑都管用。' }
     },
     {
-      id: 'twin-drops', type: 'drop', from: 'kestrel', to: 'haven', gates: 3, drops: [{ t: 0.34, x: 1780, z: 940 }, { t: 0.72, x: 1050, z: 3520 }],
+      id: 'twin-drops', cargoType: 'medicine', type: 'drop', from: 'kestrel', to: 'haven', gates: 3, drops: [{ t: 0.34, x: 1780, z: 940 }, { t: 0.72, x: 1050, z: 3520 }],
       pay: 700, par: 290, cargo: 260, wind: { dir: 280, kt: 8 }, bend: -340, storm: null,
       name: { en: 'Twin Drops', zh: '双点空投' },
       desc: { en: 'Two pouches, two drops and one sweeping return leg to Havenport. Line up each lit zone before you slow down.',
         zh: '两袋邮件、两次空投，再沿大弧线返回港湾镇。减速前先把每个灯光区对准。' }
     },
     {
-      id: 'grand-circuit', type: 'gates', from: 'lowmoor', to: 'kestrel', gates: 7, drops: [],
+      id: 'grand-circuit', cargoType: 'parts', type: 'gates', from: 'lowmoor', to: 'kestrel', gates: 7, drops: [],
       pay: 1100, par: 400, cargo: 230, wind: { dir: 310, kt: 11 }, bend: 420,
       storm: { x: -1300, z: 500, r: 1800, intensity: 0.9, drift: [0.8, -1.2] },
       name: { en: 'The Grand Circuit', zh: '环岛大环线' },
@@ -166,14 +184,14 @@
         zh: '海岸上的每一盏灯都在看着你：七道闸门、一片风暴锋面，以及飞回红隼礁的漫长归途。' }
     },
     {
-      id: 'polar-dawn', type: 'dawn', from: 'frost', to: 'haven', gates: 5, drops: [],
+      id: 'polar-dawn', cargoType: 'fish', type: 'dawn', from: 'frost', to: 'haven', gates: 5, drops: [],
       pay: 1250, par: 235, cargo: 240, wind: { dir: 70, kt: 9 }, bend: -460, storm: null, dawn: true,
       name: { en: 'Polar Dawn', zh: '极地破晓' },
       desc: { en: 'The first mail flight of the dawn: a tight deadline race from Frosthollow to Havenport under a warming pink-and-amber horizon. Fast, smooth, early.',
         zh: '破晓时分的第一班邮机：在粉橙渐亮的天际线下，从霜谷限时飞抵港湾镇。又快、又稳、赶在时限之前。' }
     },
     {
-      id: 'aurora-cascade', type: 'surge', from: 'drift', to: 'kestrel', gates: 5, drops: [],
+      id: 'aurora-cascade', cargoType: 'fireworks', type: 'surge', from: 'drift', to: 'kestrel', gates: 5, drops: [],
       pay: 1050, par: 420, cargo: 190, wind: { dir: 200, kt: 10 }, bend: 240, storm: null, surgeLock: 0.92,
       name: { en: 'Aurora Cascade', zh: '极光涌动链' },
       desc: { en: 'The sky is locked at surge peak: five gates that only count while the aurora is blazing. Ride the cascade — every gate pays a surge bonus.',
@@ -181,7 +199,7 @@
     }
 ,
     {
-      id: 'aurora-crown', type: 'finale', finale: true, from: 'kestrel', to: 'haven', gates: 4, drops: [{ t: 0.34, x: 1780, z: 940, }, { t: 0.72, x: 1050, z: 3520 }],
+      id: 'aurora-crown', cargoType: 'fireworks', type: 'finale', finale: true, from: 'kestrel', to: 'haven', gates: 4, drops: [{ t: 0.34, x: 1780, z: 940, }, { t: 0.72, x: 1050, z: 3520 }],
       pay: 1500, par: 380, cargo: 280, wind: { dir: 260, kt: 10 }, bend: -360, storm: { x: -300, z: 1400, r: 1500, intensity: 0.75, drift: [0.8, -0.6] }, surgeLock: 0.9,
       name: { en: 'Aurora Crown', zh: '极光之冠' },
       desc: { en: 'The finale: a long mail run under a locked aurora surge — storm cells, a drifting front, VESPER on your wing and two drops before a graded landing at Havenport.',

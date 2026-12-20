@@ -157,6 +157,7 @@
     else if (kind === 'ok') { o.type = 'triangle'; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(990, t + 0.09); dur = 0.28; gn.gain.setValueAtTime(0.12, t); }
     else if (kind === 'warn') { o.type = 'square'; o.frequency.setValueAtTime(420, t); dur = 0.3; gn.gain.setValueAtTime(0.07, t); o.frequency.setValueAtTime(330, t + 0.14); }
     else if (kind === 'click') { o.type = 'triangle'; o.frequency.setValueAtTime(720, t); dur = 0.05; gn.gain.setValueAtTime(0.08, t); }
+    else if (kind === 'nav') { o.type = 'sine'; o.frequency.setValueAtTime(760, t); dur = arg ? 0.22 : 0.085; gn.gain.setValueAtTime(0.055, t); } // VOR ident: dot (short) / dash (long) at 760 Hz
     else if (kind === 'drop') { o.type = 'sine'; o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(50, t + 0.3); dur = 0.34; gn.gain.setValueAtTime(0.25, t); }
     else if (kind === 'crash') { o.type = 'sawtooth'; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.9); dur = 1.0; gn.gain.setValueAtTime(0.3, t);
       const n = ctx.createBufferSource(); n.buffer = noiseBuf; const ng = gainNode(0.35); const nf = ctx.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 700; n.connect(nf); nf.connect(ng); ng.connect(master); ng.gain.setValueAtTime(0.4, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 1.1); n.start(t); n.stop(t + 1.2); }

@@ -96,12 +96,23 @@
     let chx = px + 18;
     chx += UI.chip(ctx, chx, py + 54, L('type.' + c.type), C.teal, { fs: 11.5 }) + 8;
     chx += UI.chip(ctx, chx, py + 54, cc.thunder ? L('storm') + ' ' + Math.round(c.storm.intensity * 100) + '%' : L('clear'), cc.thunder ? C.amberHi : C.tealDim, { fs: 11.5, fill: cc.thunder ? 'rgba(90,50,12,0.55)' : 'rgba(20,60,70,0.45)' }) + 8;
+    const cgB = AP.Mission.cargoOf(c);
+    chx += UI.chip(ctx, chx, py + 54, '✉ ' + AP.D(cgB.short), C.amberHi, { fs: 11, fill: 'rgba(80,48,12,0.55)' }) + 8;
     if (g.daily && sel === g.daily.idx) chx += UI.chip(ctx, chx, py + 54, '★ ' + L('daily.badge'), C.amberHi, { fs: 11, fill: 'rgba(90,50,12,0.6)' }) + 8;
     if (done) UI.chip(ctx, px + pw2 - 84, py + 54, '✓ ' + L('done'), C.teal, { fs: 11.5, w: 70 });
     else if (!unlocked) UI.chip(ctx, px + pw2 - 92, py + 54, L('locked'), C.red, { fs: 11.5, w: 78, fill: 'rgba(80,16,26,0.55)' });
     // name & description
     UI.text(ctx, UI.ellipsis(ctx, AP.D(c.name), pw2 - 44, FONT(700, 27)), px + 20, py + 104, FONT(700, 27), unlocked ? C.cream : 'rgba(247,239,226,0.6)', 'left');
     UI.wrap(ctx, AP.D(c.desc), px + 20, py + 126, pw2 - 40, FONT(600, 13.2, 'b'), unlocked ? 'rgba(247,239,226,0.86)' : 'rgba(200,208,230,0.6)', 17.5, 2);
+    // cargo class card: icon, localized class name + kg, and the one-line handling rule for this sortie
+    const cg = AP.Mission.cargoOf(c), cIcon = ({ letters: '✉', medicine: '✚', fish: '≈', parts: '⚙', fireworks: '✦' })[c.cargoType || 'letters'] || '✉';
+    UI.rrect(ctx, px + 18, py + 148, pw2 - 36, 36, 8); ctx.fillStyle = 'rgba(28,42,76,0.62)'; ctx.fill();
+    ctx.strokeStyle = cg.fragile || cg.heavy || cg.volatile ? 'rgba(255,179,71,0.48)' : 'rgba(77,240,207,0.36)'; ctx.lineWidth = 1.1; ctx.stroke();
+    UI.rrect(ctx, px + 26, py + 155, 22, 22, 5); ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fill();
+    UI.text(ctx, cIcon, px + 37, py + 171, FONT(700, 13), C.amberHi, 'center');
+    UI.text(ctx, AP.D(cg.name), px + 56, py + 164, FONT(700, 12.5), C.cream, 'left');
+    UI.text(ctx, L('hud.cargo') + ' · ' + AP.D(cg.short) + ' · ' + c.cargo + ' ' + L('kg'), px + pw2 - 26, py + 164, FONT(700, 10.2), C.amberHi, 'right');
+    UI.text(ctx, UI.ellipsis(ctx, AP.D(cg.desc), pw2 - 84, FONT(600, 9.6, 'b')), px + 56, py + 177, FONT(600, 9.6, 'b'), 'rgba(205,218,240,0.86)', 'left');
     // metric cells
     const cells = [
       [L('pay'), U.comma(c.pay) + ' c', C.amberHi, 22],
@@ -112,12 +123,12 @@
     ];
     const colX = [px + 20, px + 108, px + 186, px + 270, px + 386];
     cells.forEach((cell, i) => {
-      UI.text(ctx, cell[0], colX[i], py + 190, FONT(700, 10.5), C.teal, 'left');
-      UI.text(ctx, cell[1], colX[i], py + 213, FONT(700, cell[3]), cell[2], 'left');
+      UI.text(ctx, cell[0], colX[i], py + 197, FONT(700, 10.5), C.teal, 'left');
+      UI.text(ctx, cell[1], colX[i], py + 218, FONT(700, cell[3]), cell[2], 'left');
     });
-    ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fillRect(px + 18, py + 226, pw2 - 36, 1);
+    ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fillRect(px + 18, py + 230, pw2 - 36, 1);
     // contract list (window of 5 around selection)
-    const vis = 5, start = U.clamp(sel - 2, 0, Math.max(0, n - vis)), rowH = 43, gap = 5, ly0 = py + 234;
+    const vis = 5, start = U.clamp(sel - 2, 0, Math.max(0, n - vis)), rowH = 43, gap = 5, ly0 = py + 238;
     for (let k = 0; k < vis; k++) {
       const i = start + k; if (i >= n) break;
       const ci = D.CONTRACTS[i], y = ly0 + k * (rowH + gap), isSel = i === sel, ok = AP.Mission.unlocked(p, i), dn = AP.Mission.contractDone(p, ci);
@@ -216,19 +227,22 @@
       UI.text(ctx, r[1], fx + fw - 20, yy, FONT(700, 12.5), i === 3 && arr < 15 ? C.red : C.cream, 'right');
     });
     UI.wrap(ctx, L('hg.fuelNote'), fx + 20, fy + 242, fw - 40, FONT(600, 10.2, 'b'), 'rgba(190,202,228,0.8)', 12, 2);
-    // repair panel
+    // repair panel: airframe damage + accumulated wear share one combined repair bill
     const ry = 382;
     UI.panel(ctx, fx, ry, fw, 100, { r: 11 });
-    UI.text(ctx, L('hg.repair'), fx + 20, ry + 26, FONT(700, 17), C.amber, 'left');
-    UI.text(ctx, L('hg.dmg'), fx + 20, ry + 52, FONT(700, 11), C.teal, 'left');
-    UI.text(ctx, Math.round(p.damage) + '%', fx + 300, ry + 54, FONT(700, 22), p.damage > 0 ? C.red : C.teal, 'right');
-    UI.bar(ctx, fx + 20, ry + 62, 280, 12, p.damage / 100, p.damage > 50 ? C.red : C.amber);
-    const rcost = Math.ceil(p.damage) * 3, canRep = p.damage > 0 && p.money >= rcost;
-    if (p.damage <= 0) {
-      UI.rrect(ctx, fx + fw - 160, ry + 30, 140, 40, 8); ctx.fillStyle = 'rgba(16,70,74,0.65)'; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 1.2; ctx.stroke();
-      UI.text(ctx, '✓ ' + L('hg.fixed'), fx + fw - 90, ry + 55, FONT(700, 13), C.teal, 'center');
-    } else UI.button(ctx, 'repair', fx + fw - 160, ry + 30, 140, 40, L('hg.repairBtn'), { fs: 13.5, sub: U.comma(rcost) + ' c', disabled: !canRep, kind: canRep ? 'primary' : 'ghost' });
-    UI.text(ctx, p.damage > 0 ? (canRep ? '' : L('hg.poor')) : '', fx + 20, ry + 92, FONT(700, 11), C.red, 'left');
+    UI.text(ctx, L('hg.repair'), fx + 20, ry + 24, FONT(700, 16), C.amber, 'left');
+    const wearV = Math.round(p.wear || 0), rcost = AP.Mission.repairCost(p), canRep = rcost > 0 && p.money >= rcost;
+    UI.text(ctx, L('hg.dmg'), fx + 20, ry + 44, FONT(700, 10.5), C.teal, 'left');
+    UI.text(ctx, Math.round(p.damage) + '%', fx + 284, ry + 45, FONT(700, 15), p.damage > 0 ? C.red : C.teal, 'right');
+    UI.bar(ctx, fx + 20, ry + 50, 264, 8, p.damage / 100, p.damage > 50 ? C.red : C.amber);
+    UI.text(ctx, L('hg.wear'), fx + 20, ry + 72, FONT(700, 10.5), C.teal, 'left');
+    UI.text(ctx, wearV + '%', fx + 284, ry + 73, FONT(700, 15), wearV > 50 ? C.red : wearV > 20 ? C.amberHi : C.teal, 'right');
+    UI.bar(ctx, fx + 20, ry + 78, 264, 8, wearV / 100, wearV > 50 ? C.red : C.amberHi);
+    if (rcost <= 0) {
+      UI.rrect(ctx, fx + fw - 158, ry + 32, 138, 40, 8); ctx.fillStyle = 'rgba(16,70,74,0.65)'; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 1.2; ctx.stroke();
+      UI.text(ctx, '✓ ' + L('hg.fixed'), fx + fw - 89, ry + 57, FONT(700, 12.5), C.teal, 'center');
+    } else UI.button(ctx, 'repair', fx + fw - 158, ry + 30, 138, 44, L('hg.repairBtn'), { fs: 13.5, sub: U.comma(rcost) + ' c', disabled: !canRep, kind: canRep ? 'primary' : 'ghost' });
+    UI.text(ctx, rcost > 0 && !canRep ? L('hg.poor') : '', fx + fw - 158, ry + 90, FONT(700, 9.6), C.red, 'center');
     // airframe preview & refit stat bars: side-view plane ink with equipped parts glowing, plus five capability bars
     const sy = 494, up = { engine: T_('engine'), gear: T_('gear'), deice: T_('deice'), tanks: T_('tanks'), lamps: T_('lamps') };
     UI.panel(ctx, fx, sy, fw, 150, { r: 11 });
@@ -613,6 +627,10 @@
     UI.text(ctx, L('ft.routes') + ': ' + (p.done || []).length + ' / ' + D.CONTRACTS.length + '   ·   ' + L('hg.owned') + ': ' + D.UPGRADES.filter(u => AP.Mission.upTier(p, u.id) > 0).length + ' / 5', 154, 482, FONT(600, 11), C.dim, 'left');
     UI.bar(ctx, 154, 498, 328, 8, D.UPGRADES.reduce((a, u) => a + AP.Mission.upTier(p, u.id), 0) / (D.UPGRADES.length * (D.MAX_TIER || 3)), C.amber);
     UI.text(ctx, L('lb.streak') + ': ' + (st.landStreak || 0) + '  ·  ' + L('lb.streakBest') + ' ' + (st.landStreakBest || 0), 154, 530, FONT(700, 12), C.teal, 'left');
+    const wearL = Math.round(p.wear || 0), dmgL = Math.round(p.damage || 0);
+    UI.text(ctx, L('hg.wear') + ': ' + wearL + '%', 154, 554, FONT(700, 11), wearL > 50 ? C.red : C.amberHi, 'left');
+    UI.bar(ctx, 300, 547, 180, 8, wearL / 100, wearL > 50 ? C.red : C.amberHi);
+    UI.text(ctx, L('hud.dmg') + ' ' + dmgL + '%', 492, 554, FONT(700, 10), dmgL > 0 ? C.red : C.dim, 'right');
     // right: lifetime tiles (4x2)
     const tiles = [
       [L('st.flights'), String(st.flights)], [L('st.landings'), String(st.landings)], [L('lb.gates'), String(st.gates || 0)], [L('lb.drops'), String(st.drops || 0)],
@@ -937,11 +955,12 @@
     UI.panel(ctx, 850, 72, 406, 338, { r: 11 });
     UI.text(ctx, L('db.pay'), 868, 96, FONT(700, 13), C.amber, 'left');
     UI.text(ctx, AP.D(c.name), 1238, 96, FONT(600, 11.5), C.dim, 'right');
-    const lines = r.lines.slice(0, 10);
+    const lines = r.lines.slice(0, 13), nL = Math.max(10, lines.length), dense = lines.length > 10;
+    const lStep = Math.min(17.6, 180 / nL), lFs = dense ? 10.1 : 11.2, lAmt = dense ? 11.4 : 12.6, lBase = dense ? 116 : 117;
     lines.forEach((ln, i) => {
-      const yy = 116 + i * 17.6, neg = ln.amt < 0, zero = ln.amt === 0;
-      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 272, FONT(600, 11.2, 'b')), 868, yy, FONT(600, 11.2, 'b'), zero ? C.dim : C.cream, 'left');
-      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, 12.6), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
+      const yy = lBase + i * lStep, neg = ln.amt < 0, zero = ln.amt === 0;
+      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 272, FONT(600, lFs, 'b')), 868, yy, FONT(600, lFs, 'b'), zero ? C.dim : C.cream, 'left');
+      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, lAmt), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
       ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 4, 370, 1);
     });
     ctx.fillStyle = 'rgba(255,179,71,0.35)'; ctx.fillRect(868, 300, 370, 1.4);

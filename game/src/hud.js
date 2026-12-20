@@ -190,6 +190,8 @@
     // ---------- rival ghost race strip (top-right) + gate streak bar (top-left) mirroring the heading ribbon ----------
     if (M.rival && M.rivalOn !== false) HUD.raceBar(ctx, g, M, f);
     if (M.totalGates > 0 && !M.free && g.viewMode !== 'cockpit') HUD.streakBar(ctx, g, M);
+    if (!M.free && g.viewMode !== 'cockpit') HUD.cargoChip(ctx, g, M, f);
+    HUD.navPanel(ctx, g, M, f, hdg);
     // ---------- left: ALT tape + VS ----------
     UI.panel(ctx, 22, 136, 116, 250, { r: 9 });
     UI.text(ctx, L('hud.alt'), 80, 153, AP.font(700, 11), C.teal, 'center');
@@ -458,6 +460,73 @@
     ctx.restore();
   };
 
+  // Cargo chip (top-left under the streak strip): class badge, weight and the live handling rule for this sortie.
+  HUD.cargoChip = function (ctx, g, M, f) {
+    const c = g.contract; if (!c) return;
+    const id = c.cargoType || 'letters', cg = AP.Mission.cargoOf(c), x = 148, y = 110, w = 310, h = 26;
+    const ICON = { letters: '✉', medicine: '✚', fish: '≈', parts: '⚙', fireworks: '✦' };
+    let stTxt, stCol, hot = false;
+    if (cg.fragile) {
+      hot = true;
+      if ((f.turb || 0) > 0.55) { stTxt = L('cargo.stTurb'); stCol = C.red; }
+      else { stTxt = L('cargo.stFragile'); stCol = C.amberHi; }
+    } else if (cg.perish) {
+      const fresh = Math.round(U.clamp(1 - M.time / c.par, 0, 1) * 100);
+      stTxt = L('cargo.stFresh', { p: fresh }); stCol = fresh > 55 ? C.teal : fresh > 20 ? C.amber : C.red; hot = fresh <= 55;
+    } else if (cg.heavy) { hot = true; stTxt = L('cargo.stHeavy'); stCol = C.amberHi; }
+    else if (cg.volatile) {
+      const noIce = (f.peakIce || 0) < 0.1 && (f.ice || 0) < 0.1;
+      hot = !noIce;
+      if (noIce) { stTxt = L('cargo.stVolatile'); stCol = C.teal; } else { stTxt = L('cargo.stIced'); stCol = C.red; }
+    } else { stTxt = L('cargo.stStd'); stCol = C.teal; }
+    UI.panel(ctx, x, y, w, h, { r: 8, lw: 1.1, stroke: hot ? 'rgba(255,179,71,0.55)' : 'rgba(77,240,207,0.32)' });
+    UI.rrect(ctx, x + 5, y + 5, 18, 16, 4); ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fill();
+    UI.text(ctx, ICON[id] || '✉', x + 14, y + 17.5, AP.font(700, 11), C.amberHi, 'center');
+    UI.text(ctx, L('hud.cargo') + ' · ' + AP.D(cg.short).toUpperCase() + (c.cargo ? ' ' + c.cargo + ' ' + L('kg') : ''), x + 29, y + 17.5, AP.font(700, 10.2), C.cream, 'left');
+    UI.text(ctx, stTxt, x + w - 10, y + 17.5, AP.font(700, 9.6), stCol, 'right');
+  };
+
+  // VOR navigation panel (bottom-right): tuned beacon, Morse ident, relative-bearing needle dial and bearing/dist readout.
+  HUD.navPanel = function (ctx, g, M, f, hdg) {
+    const info = AP.Mission.navInfo ? AP.Mission.navInfo(g, f) : null; if (!info) return;
+    const b = info.beacon, x = 1052, y = 568, w = 206, h = 140;
+    const tunedDest = !!(M.destAp && b.ap === M.destAp.id), onCorridor = tunedDest && !M.free && (M.navOnT || 0) >= 1.0;
+    const identHi = M.navIdentPulse !== undefined && Math.abs(M.time - M.navIdentPulse) < 0.4;
+    UI.panel(ctx, x, y, w, h, { r: 10, lw: 1.2, stroke: onCorridor ? 'rgba(77,240,207,0.55)' : 'rgba(255,179,71,0.38)' });
+    ctx.beginPath(); ctx.arc(x + 13, y + 14, 3, 0, 6.2832); ctx.fillStyle = onCorridor ? C.teal : C.amber; ctx.fill();
+    UI.text(ctx, L('hud.nav'), x + 21, y + 18, AP.font(700, 10.2), C.teal, 'left');
+    UI.text(ctx, L('hud.navTune'), x + w - 10, y + 18, AP.font(700, 8.6), C.amberHi, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.22)'; ctx.fillRect(x + 10, y + 24, w - 20, 1);
+    // station badge, name, live Morse ident string
+    UI.rrect(ctx, x + 10, y + 30, 22, 22, 5); ctx.fillStyle = 'rgba(255,179,71,0.22)'; ctx.fill(); ctx.strokeStyle = C.amber; ctx.lineWidth = 1.3; ctx.stroke();
+    UI.text(ctx, b.letter, x + 21, y + 46, AP.font(700, 15), C.amberHi, 'center');
+    UI.text(ctx, UI.ellipsis(ctx, AP.D(b.name), 118, AP.font(700, 11.2)), x + 39, y + 39, AP.font(700, 11.2), C.cream, 'left');
+    UI.text(ctx, L('hud.navIdent') + ' ' + b.morse.split('').map(ch => ch === '-' ? '—' : '·').join(' '), x + 39, y + 51, AP.font(700, 9.2, 'm'), identHi ? C.amberHi : C.dim, 'left');
+    // compass rose with needle rotated to the beacon's relative bearing
+    const cx = x + 44, cy = y + 94, R = 27;
+    ctx.beginPath(); ctx.arc(cx, cy, R + 3, 0, 6.2832); ctx.fillStyle = 'rgba(6,10,28,0.85)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.5)'; ctx.lineWidth = 1.3; ctx.stroke();
+    for (let k = 0; k < 12; k++) {
+      const a = k / 12 * 6.2832; ctx.strokeStyle = 'rgba(247,239,226,0.5)'; ctx.lineWidth = k % 3 === 0 ? 1.6 : 1;
+      ctx.beginPath(); ctx.moveTo(cx + Math.sin(a) * (R - 1), cy - Math.cos(a) * (R - 1)); ctx.lineTo(cx + Math.sin(a) * (R - 7), cy - Math.cos(a) * (R - 7)); ctx.stroke();
+    }
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(U.rad(info.rel));
+    ctx.strokeStyle = C.amberHi; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, -R + 7); ctx.lineTo(0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -R + 5); ctx.lineTo(-4.4, -R + 13); ctx.lineTo(4.4, -R + 13); ctx.closePath(); ctx.fillStyle = C.amberHi; ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.moveTo(cx, cy - R); ctx.lineTo(cx - 3.5, cy - R - 5); ctx.lineTo(cx + 3.5, cy - R - 5); ctx.closePath(); ctx.fillStyle = C.cream; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, 3.2, 0, 6.2832); ctx.fillStyle = C.amber; ctx.fill();
+    // readouts: magnetic bearing, distance, relative angle
+    const rx = x + 82;
+    UI.text(ctx, L('hud.navBearing'), rx, y + 68, AP.font(700, 8.6), C.teal, 'left');
+    UI.text(ctx, String(Math.round(info.bearing) % 360).padStart(3, '0') + '°', rx, y + 87, AP.font(700, 19), C.amberHi, 'left');
+    UI.text(ctx, info.distNM.toFixed(2) + ' ' + L('nm'), rx, y + 103, AP.font(700, 11.5), C.cream, 'left');
+    UI.text(ctx, (info.rel >= 0 ? 'R ' : 'L ') + Math.abs(Math.round(info.rel)) + '°', x + w - 10, y + 103, AP.font(700, 10.5), C.cream, 'right');
+    const stTxt = onCorridor ? L('hud.navGuided') : (tunedDest && !M.free) ? L('hud.navAlign') : L('hud.navAid'), stCol = onCorridor ? C.teal : tunedDest ? C.amberHi : C.dim;
+    UI.rrect(ctx, x + 10, y + 122, w - 20, 13, 5); ctx.fillStyle = onCorridor ? 'rgba(16,70,74,0.75)' : 'rgba(8,16,38,0.75)'; ctx.fill();
+    UI.text(ctx, stTxt, x + 14, y + 131.5, AP.font(700, 8.8), stCol, 'left');
+    UI.text(ctx, L('hud.navTo') + ' ' + b.letter, x + w - 14, y + 131.5, AP.font(700, 8.8), C.dim, 'right');
+  };
+
   // Mini-map: cached chart + storm shading, route, gates, nearest strip highlight, aircraft.
   function mapXY(g, x, z, x0, y0, w, h) { return [x0 + (x + D.MAP_HALF) / (2 * D.MAP_HALF) * w, y0 + (z + D.MAP_HALF) / (2 * D.MAP_HALF) * h]; }
   HUD.minimap = function (ctx, g, obj) {
@@ -495,6 +564,14 @@
       ctx.fillStyle = rg; ctx.beginPath(); ctx.ellipse(sx, sy, rx, ry, 0, 0, 6.2832); ctx.fill();
       ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(170,180,230,0.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(sx, sy, rx, ry, 0, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
     }
+    // VOR beacons: all stations as small roses, the tuned one amber with a pulsing ring
+    D.NAV.forEach((nb, ni) => {
+      const [vx, vy] = mapXY(g, nb.x, nb.z, mx0, my0, mw, mh), tuned = ni === ((g.navIdx || 0) % D.NAV.length);
+      if (tuned) { ctx.strokeStyle = 'rgba(255,179,71,0.85)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(vx, vy, 5.5 + 1.6 * Math.sin(t * 5), 0, 6.2832); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(vx, vy, 3.4, 0, 6.2832); ctx.fillStyle = tuned ? C.amberHi : 'rgba(12,26,56,0.9)'; ctx.fill();
+      ctx.strokeStyle = tuned ? '#2a1604' : 'rgba(255,190,120,0.65)'; ctx.lineWidth = 1; ctx.stroke();
+      UI.text(ctx, nb.letter, vx, vy + 2.8, AP.font(700, 6.4), tuned ? '#2a1604' : 'rgba(255,220,170,0.9)', 'center');
+    });
     // route: flown part amber, remaining dashed teal
     const items = M.items;
     ctx.lineWidth = 1.6;

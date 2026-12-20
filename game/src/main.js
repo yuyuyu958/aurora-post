@@ -95,9 +95,13 @@
     AP.Audio.blip('ring', tier + 2);
   }
   function repairPlane() {
-    const p = G.profile, cost = Math.ceil(p.damage) * 3;
-    if (p.damage <= 0 || p.money < cost) return;
-    p.money -= cost; p.damage = 0; if (!G.noSave) AP.Mission.saveProfile(p); AP.Audio.blip('ok');
+    const p = G.profile, cost = AP.Mission.repairCost(p);
+    if (cost <= 0 || p.money < cost) return;
+    p.money -= cost; p.damage = 0; p.wear = 0; if (!G.noSave) AP.Mission.saveProfile(p); AP.Audio.blip('ok');
+  }
+  function cycleNav() {
+    if (!G.flight || !G.mission) return;
+    AP.Mission.cycleNav(G); G.morse = null; G.navNext = 0.25; AP.Audio.blip('nav', false);
   }
   function adjustFuel(d) { G.profile.fuelLoad = U.clamp(G.profile.fuelLoad + d, 40, 100); if (!G.noSave) AP.Mission.saveProfile(G.profile); AP.Audio.blip('click'); }
   function toggleLang() {
@@ -167,7 +171,11 @@
     if (repeat) return;
     AP.Audio.onKey();
     if (code === 'KeyL') { toggleLang(); return; }
-    if (code === 'KeyN') { toggleSound(); return; }
+    if (code === 'KeyN') {
+      // In flight / paused N tunes the next VOR beacon; in menus it remains the sound on/off toggle.
+      if (G.state === 'flight' || G.state === 'paused') cycleNav(); else toggleSound();
+      return;
+    }
     if (code === 'KeyO') {
       if (G.state === 'settings') gotoTitle();
       else if (['title', 'map', 'school', 'letters', 'hangar', 'feats'].indexOf(G.state) >= 0) { G.state = 'settings'; AP.Audio.blip('click'); }
@@ -483,11 +491,11 @@
     } else if (kind === 'logbook') {
       AP.Mission.stageTitle(G); G.state = 'logbook';
       Object.assign(G.profile.stats, { flights: 18, landings: 14, pay: 4820, bestGrade: 'A+', festival: 7, pbBeats: 4, whiteouts: 2, gates: 64, drops: 5, rivalWins: 9, bestScore: 96, grades: { 'A+': 5, A: 4, B: 3, C: 1, D: 1, F: 0 } });
-      G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision', 'polar-dawn']; G.profile.money = 1450; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper', 'festival_ring', 'pb_beat', 'school_grad']; G.profile.lessons = ['takeoff', 'gates', 'storm', 'landing'];
+      G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision', 'polar-dawn']; G.profile.money = 1450; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper', 'festival_ring', 'pb_beat', 'school_grad']; G.profile.lessons = ['takeoff', 'gates', 'storm', 'landing']; G.profile.wear = 28; G.profile.damage = 12;
       G.profile.upgrades = { engine: 2, gear: 1, deice: 2, tanks: 1, lamps: 1 };
       G.profile.pb = { 'first-light': { time: 292, grade: 'A', samples: [] }, 'lowmoor-drop': { time: 268, grade: 'B', samples: [] }, 'keepers-relief': { time: 301, grade: 'A', samples: [] }, 'aurora-circuit': { time: 344, grade: 'A+', samples: [] } };
     } else if (kind === 'hangar') {
-      AP.Mission.stageTitle(G); G.state = 'hangar'; G.profile.upgrades = { engine: 2, gear: 1, deice: 2, tanks: 3, lamps: 1 }; G.profile.money = 1240;
+      AP.Mission.stageTitle(G); G.state = 'hangar'; G.profile.upgrades = { engine: 2, gear: 1, deice: 2, tanks: 3, lamps: 1 }; G.profile.money = 1240; G.profile.damage = 34; G.profile.wear = 46;
     } else if (kind === 'feats') {
       AP.Mission.stageTitle(G); G.state = 'feats'; G.profile.lessons = ['takeoff', 'gates', 'storm']; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision', 'polar-dawn']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper', 'festival_ring', 'pb_beat', 'school_grad'];
       G.profile.stats = { flights: 11, landings: 9, pay: 3820, bestGrade: 'A+', festival: 4, pbBeats: 2, whiteouts: 1 };
@@ -507,6 +515,24 @@
     }
   }
 
+  // VOR ident: once every few seconds the tuned beacon keys its Morse callsign as short/long 760 Hz blips.
+  function updateNavIdent(dt) {
+    const M = G.mission, f = G.flight; if (!M || !f || f.crashed || M.phase === 'done') return;
+    if (G.morse) {
+      G.morse.t -= dt;
+      if (G.morse.t <= 0) {
+        const seq = G.morse.seq;
+        if (G.morse.i < seq.length) {
+          const ch = seq[G.morse.i++]; AP.Audio.blip('nav', ch === '-'); M.navIdentPulse = M.time;
+          G.morse.t = (ch === '-' ? 0.22 : 0.085) + 0.075;
+        } else { G.morse = null; G.navNext = 6.5; }
+      }
+    } else {
+      G.navNext = (G.navNext === undefined ? 0.7 : G.navNext) - dt;
+      if (G.navNext <= 0) { const b = D.NAV[((G.navIdx || 0) % D.NAV.length)]; G.morse = { i: 0, t: 0.03, seq: b.morse }; }
+    }
+  }
+
   // ---------------- Frame ----------------
   function update(dt) {
     const st = G.state, f = G.flight;
@@ -523,6 +549,7 @@
       }
     }
     updateCamera(dt);
+    if (!G.shotStaged && (st === 'flight' || st === 'paused')) updateNavIdent(dt);
   }
 
   let uiCursor = '';
