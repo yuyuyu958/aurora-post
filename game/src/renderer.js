@@ -114,6 +114,40 @@ void main(){
   float halo = pow(max(md, 0.0), 1100.0) * 0.5 + pow(max(md, 0.0), 70.0) * 0.14 + pow(max(md, 0.0), 9.0) * 0.035;
   vec3 mcol = uMoonCol * (disc * 1.55 * maria + halo);
   col += mcol * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.45);
+  // lunar ice halo: soft cool ring around the moon with a faint warm inner rim, brightening with the surge
+  float mang = acos(clamp(md, -1.0, 1.0));
+  float haloRing = exp(-pow((mang - 0.155) / 0.020, 2.0)) * (0.20 + 0.12 * uAur);
+  float haloWarm = exp(-pow((mang - 0.158) / 0.048, 2.0)) * 0.055;
+  col += (vec3(0.58, 0.72, 0.94) * haloRing + vec3(0.94, 0.64, 0.46) * haloWarm) * smoothstep(0.02, 0.18, h) * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.6);
+  // occasional shooting stars: two deterministic meteor tracks on slow cycles
+  for (int si = 0; si < 2; si++) {
+    float cyc = fract((uTime + (si == 0 ? 0.34 : 3.27)) / 6.4);
+    if (cyc < 0.10) {
+      float ph = cyc / 0.10;
+      vec3 C = normalize(si == 0 ? vec3(0.88, 0.20, -0.42) : vec3(-0.42, 0.55, -0.72));
+      vec3 txv = normalize(cross(C, vec3(0.0, 1.0, 0.0))); vec3 tyv = cross(txv, C);
+      float dc = dot(dir, C);
+      if (dc > 0.25) {
+        vec2 q = vec2(dot(dir, txv), dot(dir, tyv)) / dc;
+        vec2 hd = vec2(-0.085 + 0.17 * ph, 0.075 - 0.09 * ph);
+        vec2 dd = normalize(vec2(0.17, -0.09)); float L = 0.075;
+        float along = dot(hd - q, dd);
+        float perp = length(q - (hd - dd * clamp(along, 0.0, L)));
+        float line = smoothstep(0.0075, 0.0, perp) * clamp(1.0 - along / L, 0.0, 1.0) * smoothstep(0.0, 0.012, along + 0.006);
+        float head = smoothstep(0.011, 0.0, length(q - hd));
+        col += vec3(0.85, 0.94, 1.0) * (line * 0.95 + head * 1.5) * smoothstep(0.08, 0.25, h) * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.6);
+      }
+    }
+  }
+  // distant storm cells flicker on the horizon (fixed azimuths, separate from the flyable storm front)
+  float lf1 = pow(max(sin(uTime * 2.7 + 1.54), 0.0), 120.0);
+  float lf2 = pow(max(sin(uTime * 3.4 + 1.42), 0.0), 150.0) * 0.7 + pow(max(sin(uTime * 3.4 + 1.78), 0.0), 200.0) * 0.5;
+  float lf3 = pow(max(sin(uTime * 2.2 + 1.52), 0.0), 110.0);
+  float cell1 = pow(max(dot(dh, normalize(vec2(0.96, 0.12))), 0.0), 9.0);
+  float cell2 = pow(max(dot(dh, normalize(vec2(-0.82, 0.57))), 0.0), 11.0);
+  float cell3 = pow(max(dot(dh, normalize(vec2(0.25, -0.97))), 0.0), 12.0);
+  float lb = exp(-hh * 10.0);
+  col += vec3(0.58, 0.66, 1.0) * lb * (cell1 * lf1 * 0.8 + cell2 * lf2 * 0.55 + cell3 * lf3 * 0.5) * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.4);
   gl_FragColor = vec4(col, 1.0);
 }`;
   const VS_SEA = `
@@ -319,6 +353,8 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       [-5600, 2600, 900, 300], [-500, -6900, 980, 340], [3900, -2600, 760, 240], [-5200, -3600, 820, 250]].forEach(c => cloudClusters.push({ x: c[0], z: c[1], y: c[2], r: c[3], seed: Math.floor(r() * 1e9), low: c[1] > -2500 }));
     // low sea-mist wisps drifting between the islands (softens mid-distance water and adds depth)
     [[1880, 40, 96, 185], [1300, 240, 104, 195], [2320, 1120, 92, 205], [1860, -430, 126, 225], [900, 1750, 108, 200]].forEach(m => cloudClusters.push({ x: m[0], z: m[1], y: m[2], r: m[3], seed: Math.floor(r() * 1e9), low: true, mist: true }));
+    // low cloud wisps drifting across the flight corridor at cruise altitude: the plane brushes through them (brief in-cloud fog)
+    [[1700, 420, 134, 105], [2050, 140, 142, 128], [1320, 430, 130, 96], [2420, -320, 138, 118], [860, 1180, 150, 140]].forEach(m => cloudClusters.push({ x: m[0], z: m[1], y: m[2], r: m[3], seed: Math.floor(r() * 1e9), low: true, mist: true }));
     cloudClusters.forEach(c => {
       const cr = U.rng(c.seed), n = 5 + Math.floor(cr() * 2); c.puffs = [];
       for (let k = 0; k < n; k++) {
@@ -559,7 +595,13 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const M0 = M.orientation([pl.x, pl.y, pl.z], pl.yaw, pl.pitch, pl.roll);
     pl._M = M0;
     const part = (name, model) => { if (Q.plane[name]) drawLit(Q.plane[name], model || M0, null); };
-    part('fuselage'); part('canopy'); part('wings'); part('tail'); part('fin'); part('nacelleL'); part('nacelleR');
+    if (scene.viewMode === 'cockpit') {
+      // pilot's-seat view: only the nose deck is drawn outside the windshield (the HUD paints canopy pillars and
+      // prop-blur arcs; the rest of the airframe would sit inside the camera and render as huge lit slabs)
+      part('fuselage');
+      return;
+    }
+    part('fuselage'); part('canopy'); part('wings'); part('tail'); part('fin'); part('nacelleL'); part('nacelleR'); part('detail');
     const hinge = (key, rot) => M.mul(M.mul(M0, M.trans(Wp.hinge[key].x, Wp.hinge[key].y, Wp.hinge[key].z)), rot);
     const flapA = [0, 0.17, 0.36, 0.55][pl.flaps || 0];
     part('flapL', hinge('flapL', M.rotX(flapA))); part('flapR', hinge('flapR', M.rotX(flapA)));
@@ -682,6 +724,15 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         const bp = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.4 + 0.5), 2);
         w = lp(nav.top); sp('glow', w[0], w[1], w[2], 0.55, 1.0, 0.2, 0.12, bp, 0);
         w = lp(nav.belly); sp('glow', w[0], w[1], w[2], 0.5, 1.0, 0.2, 0.12, bp * 0.8, 0);
+        // snow spray kicked up by the main wheels during takeoff and landing roll (denser with ground speed)
+        if (pl.onGround && pl.groundSpeed > 4) {
+          const fx = Math.sin(pl.yaw), fz = -Math.cos(pl.yaw), rx = Math.cos(pl.yaw), rz = Math.sin(pl.yaw), sc = U.sat(pl.groundSpeed / 38);
+          for (let s = -1; s <= 1; s += 2) for (let k = 0; k < 6; k++) {
+            const ph = t * 9 + k * 1.7 + s * 3.1, back = 1.4 + k * 1.05 + ((t * 11) % 1.05), side = s * (2.5 + Math.sin(ph) * 0.4);
+            sp('soft', pl.x + rx * side - fx * back, pl.y - AP.PLANE_H + 0.25 + k * 0.17 + Math.abs(Math.sin(ph * 1.3)) * 0.26, pl.z + rz * side - fz * back,
+              0.9 + k * 0.42, 0.86, 0.92, 1.0, 0.21 * sc * (1 - k / 7.5), 0);
+          }
+        }
         // subtle engine exhaust plume: warm-grey puffs thinning out behind each nacelle (lit by the afterglow/nav lamps)
         if (rpm > 0.3) for (let s = -1; s <= 1; s += 2) for (let k = 0; k < 5; k++) {
           const q = lp([s * 2.72, 0.12, 1.55 + k * 1.15]);

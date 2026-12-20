@@ -133,7 +133,7 @@
       storm: c.storm ? { x: c.storm.x, z: c.storm.z, r: c.storm.r, intensity: c.storm.intensity, dx: c.storm.drift[0], dz: c.storm.drift[1] } : null,
       startDamage: damage, staged: !!opts.staged, flags: { icePeak: false, iceShed: false, dropPod: null }, dropCooldown: 0,
       totalGates: route.gatesTotal, dropNeeded: route.dropsTotal, iceHint: false,
-      surgeGates: 0, surgeUp: false, surgeBonus: 0
+      surgeGates: 0, surgeUp: false, surgeBonus: 0, gustCool: 0, gustPeak: c.wind.kt
     };
     G.mission = M; G.flight.landingLight = true;
     G.radio = [];
@@ -234,6 +234,17 @@
       else if (G.ctl.throttle <= 0 && f.groundSpeed < 2.0) inp.brake = true;
     }
     F.update(f, inp, dt, { wind: c.wind, storm: M.storm, time: M.time, cargo: c.cargo });
+
+    // --- crosswind gust front: radio warning on strong peaks (cooldown) and a one-time flight event ---
+    M.gustCool = Math.max(0, (M.gustCool || 0) - dt);
+    const gk = f.gustKt || 0, gPeak = Math.max(M.gustPeak || 0, gk);
+    M.gustPeak = gPeak;
+    const wrNow = F.windRel(f), xwAbs = Math.abs(wrNow.cross), excess = gk - c.wind.kt;
+    if (excess >= 3 && xwAbs >= 4 && M.gustCool <= 0 && !f.landed && !f.onGround) {
+      M.gustCool = 11;
+      MS.radio(G, 'radio.gust', { g: gk, x: Math.round(xwAbs) });
+      if (!M.flags.gust) { M.flags.gust = true; MS.event(M, 'warn', 'ev.gust', { g: gPeak, x: Math.round(Math.max(xwAbs, 0)), side: AP.L(wrNow.cross >= 0 ? 'dir.right' : 'dir.left') }); G.toast('warn'); }
+    }
 
     // --- consumed aircraft event flags ---
     const e = f.ev;
@@ -355,6 +366,7 @@
       if (landed && td) { const lm = F.gradeMult[td.grade] || 0; const la = Math.round(base * lm); if (la !== 0) lines.push({ key: 'pay.landing', amt: la, args: { g: td.grade } }); }
       if (ringsHit > 0) lines.push({ key: 'pay.gates', amt: Math.round(base * (cleanGates ? 0.02 : 0.01) * ringsHit), args: { n: ringsHit, t: totalGates } });
       if (M.surgeGates > 0) { M.surgeBonus = Math.round(base * 0.02 * M.surgeGates); lines.push({ key: 'pay.surge', amt: M.surgeBonus, args: { n: M.surgeGates } }); }
+      if (landed && td && td.gustBonus > 0.05) lines.push({ key: 'pay.gust', amt: Math.round(base * 0.03 * td.gustBonus), args: { x: Math.round(td.xwindKt || 0), g: Math.round(td.gustKt || 0) } });
       if (dropNeeded > 0 && dropOk) lines.push({ key: 'pay.drop', amt: Math.round(base * (0.03 + 0.018 * M.dropsBull)) });
       if (M.diverted || M.landedOther) lines.push({ key: 'pay.divert', amt: -Math.round(base * 0.25) });
       const dmgDelta = Math.max(0, f.damage - M.startDamage);
@@ -410,7 +422,7 @@
       feats: newFeats, moneyBefore: before.money, moneyAfter: after.money, bankAfter: p.money,
       rankBefore: before.rank, rankAfter: after.rank, rankUp: after.rank > before.rank,
       cleanGates, ringsHit, totalGates, dropsOk: M.dropsOk, dropNeeded, diverted, rough: !!(td && td.rough), fuelLeft: f.fuel,
-      surgeGates: M.surgeGates || 0, surgeBonus: M.surgeBonus || 0,
+      surgeGates: M.surgeGates || 0, surgeBonus: M.surgeBonus || 0, gustPeak: M.gustPeak || c.wind.kt,
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
     };
     G.report = report; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
@@ -458,7 +470,7 @@
     f.speed = st.speed; f.groundSpeed = st.speed; f.throttle = st.throttle; f.fuel = st.fuel; f.fuelLoad = st.fuel; f.fuelUsed = 28;
     f.engineTemp = st.temp; f.onGround = false; f.landed = false; f.airTime = 40; f.gearDown = false; f.gear = 0; f.flaps = 0;
     f.landingLight = true; f.vy = st.speed * Math.sin(st.pitch); f.agl = f.y - AP.PLANE_H; f.crashed = false; f.stall = false; f.damage = 0;
-    baseWind(f, c.wind);
+    baseWind(f, c.wind); f.gustKt = 13; M.gustPeak = 13; // show the live gust readout on the HUD wind chip
     M.time = st.time; M.idx = 1; M.phase = 'route'; M.landing = false; M.ringsHit = 1; M.samples = []; M.intro = 0; M.dropPod = null; M.towerAnnounced = false;
     M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
     G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.thread', args: {}, t: 41 }, { key: 'radio.surgeUp', args: {}, t: 112 }];
@@ -487,7 +499,7 @@
     f.yaw = U.rad(dst.hdg); f.pitch = 0.012; f.roll = 0.03; f.speed = st.speed; f.throttle = 0.34; f.fuel = 62; f.fuelLoad = 100; f.fuelUsed = 34;
     f.engineTemp = 78; f.flaps = 3; f.gearDown = true; f.gear = 1; f.onGround = false; f.landed = false; f.airTime = 25;
     f.landingLight = true; f.vy = -2.0; f.agl = f.y - AP.PLANE_H - dst.elev; f.crashed = false; f.stall = false; f.damage = 0; f.ice = 0.06;
-    baseWind(f, c.wind);
+    baseWind(f, c.wind); f.gustKt = 12; M.gustPeak = 12; // gusting crosswind into Kestrel (HUD wind chip reads 250° / 06G12 KT)
     // pre-bend trails so they don't intersect stands
     syntheticTrails(f, 20);
     for (let k = 0; k < 4; k++) f.trails[k].forEach(p => { p.y += 1.2; });
@@ -527,7 +539,7 @@
       samples.push({ t, x: p.x, z: p.z, altFt: m * 3.28084, spdKt: i === 0 ? 0 : spdAt(u) * 1.94384 });
     }
     const pts = { sink: 23, center: 18, zone: 25, speed: 15, bank: 5 }, maxPts = { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 };
-    const td = { sink: 1.3, lateral: 6.8, zone: 94, speed: 36.5, speedKt: 70.9, bankDeg: 1.2, grade: 'A', score: 86, pts, max: maxPts, apId: 'kestrel', rough: false, damage: 0 };
+    const td = { sink: 1.3, lateral: 6.8, zone: 94, speed: 36.5, speedKt: 70.9, bankDeg: 1.2, grade: 'A', score: 86, pts, max: maxPts, apId: 'kestrel', rough: false, damage: 0, xwindKt: 9, gustKt: 15, gustBonus: 0.62 };
     const events = [
       { t: 0, type: 'info', key: 'ev.start', args: { ap: AP.D(from.name), rwy: from.rwyNum } },
       { t: 41, type: 'good', key: 'ev.gate', args: { n: 1, t: totalGates, d: 4 } },
@@ -544,7 +556,8 @@
       { key: 'pay.landing', amt: 86, args: { g: 'A' } },
       { key: 'pay.gates', amt: 48, args: { n: totalGates, t: totalGates } },
       { key: 'pay.surge', amt: 19, args: { n: 2 } },
-      { key: 'pay.fuel', amt: -70, args: {} }
+      { key: 'pay.gust', amt: 9, args: { x: 9, g: 15 } },
+      { key: 'pay.fuel', amt: -79, args: {} }
     ];
     const report = {
       contractIdx: idx, c, time: T_, par: c.par, grade: 'A', score: 86, pts, max: maxPts, td, events, samples,
@@ -552,7 +565,7 @@
       crashed: false, crash: null, landed: true, landedApId: 'kestrel', lines, total: 635,
       feats: ['first_light', 'greased', 'gate_runner'], moneyBefore: 300, moneyAfter: 935, bankAfter: 935,
       rankBefore: 0, rankAfter: 0, rankUp: false, cleanGates: true, ringsHit: totalGates, totalGates, dropsOk: 0, dropNeeded: 0,
-      diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, next: [1, 2, 3], staged: true, destAp, newUnlock: false
+      diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, gustPeak: 15, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) { G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner']; G.profile.unlocked = 4; }
     G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;

@@ -88,7 +88,8 @@
   const COL = {
     IV: [0.93, 0.90, 0.82], IVD: [0.62, 0.66, 0.74], IND: [0.12, 0.17, 0.36], AMB: [1.0, 0.56, 0.14],
     TEA: [0.05, 0.46, 0.50], BOOT: [0.06, 0.07, 0.10], METAL: [0.42, 0.45, 0.52], DARK: [0.05, 0.06, 0.09],
-    GLASS: [0.05, 0.09, 0.16, 0.32], WIN: [1.0, 0.80, 0.45, 1.0], CAB: [1.0, 0.64, 0.30, 1.0], RUB: [0.045, 0.05, 0.065]
+    GLASS: [0.05, 0.09, 0.16, 0.32], WIN: [1.0, 0.80, 0.45, 1.0], CAB: [1.0, 0.64, 0.30, 1.0], RUB: [0.045, 0.05, 0.065],
+    SACK: [0.30, 0.17, 0.07], SACK2: [0.22, 0.12, 0.05], SEAM: [0.58, 0.62, 0.72], RIVET: [0.50, 0.53, 0.62]
   };
   // Generic spanwise box between two wing stations (x, y, zF, zB, th), optionally relative to a hinge origin.
   function spanBox(mb, s0, s1, cols, rel) {
@@ -140,6 +141,11 @@
     for (let s = -1; s <= 1; s += 2) for (let i = 0; i < 5; i++) {
       const z = -0.85 + i * 0.7, y = 0.4, r = 1.24;
       cp.box(s * r, y, z, 0.07, 0.19, 0.36, COL.CAB);
+      // stacked mail sacks silhouetted against the warm cabin glass (proud of the window pane)
+      const sx = s * (r + 0.05);
+      cp.box(sx, y - 0.035, z - 0.065, 0.03, 0.105, 0.13, COL.SACK);
+      cp.box(sx, y - 0.05, z + 0.075, 0.03, 0.08, 0.12, COL.SACK2);
+      if (i % 2 === 0) cp.box(sx, y + 0.05, z + 0.03, 0.03, 0.05, 0.09, COL.SACK);
     }
     P.canopy = cp.build();
 
@@ -154,6 +160,31 @@
       spanBox(wg, wSt(s, xs[i]), wSt(s, xs[i + 1]), cl);
     }
     P.wings = wg.build();
+
+    // Panel seams, rivet rows and fuselage door lines: thin darker strips proud of the skin give the airframe
+    // readable structure and scale at chase-camera distance without any textures.
+    const dt = new MB();
+    [2.2, 3.6, 5.2, 6.8].forEach(x => {
+      const yTop = wy(x) + wt(x) / 2 + 0.014, zA = zle(x) + 0.04, zB = zhi(x) - 0.02;
+      for (let s = -1; s <= 1; s += 2) {
+        dt.box(s * x, yTop, (zA + zB) / 2, 0.055, 0.024, zB - zA, COL.SEAM, 0, COL.SEAM);
+        // rivet rows flanking each seam
+        for (let k = 0; k < 6; k++) {
+          const z = zA + (zB - zA) * (0.08 + k * 0.165);
+          dt.box(s * (x - 0.13), yTop - 0.002, z, 0.05, 0.024, 0.05, COL.RIVET, 0, COL.RIVET);
+          dt.box(s * (x + 0.13), yTop - 0.002, z + 0.12, 0.05, 0.024, 0.05, COL.RIVET, 0, COL.RIVET);
+        }
+      }
+    });
+    // fuselage skin seams (vertical frame lines) and a cabin door outline on the left flank
+    for (let s = -1; s <= 1; s += 2) {
+      [-1.55, 0.05, 2.05].forEach(z => dt.box(s * 1.315, 0.62, z, 0.03, 1.05, 0.045, COL.SEAM));
+      dt.box(s * 1.325, 0.05, -0.3, 0.03, 0.04, 3.6, COL.SEAM);
+    }
+    // cabin door outline on the left flank
+    [-1.28, -0.36].forEach(z => dt.box(-1.328, 0.62, z, 0.03, 0.8, 0.04, COL.SEAM));
+    [0.24, 1.0].forEach(y => dt.box(-1.328, y, -0.82, 0.03, 0.04, 0.92, COL.SEAM));
+    P.detail = dt.build();
 
     // Flaps & ailerons as separate hinge-local meshes; flaps span 1.22..3.98, ailerons 4.0..8.6
     function surface(s, xa, xb, xm) {

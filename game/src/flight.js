@@ -26,7 +26,7 @@
       onGround: true, groundSpeed: 0, airTime: 0, agl: 0,
       stall: false, overheat: false, bingo: false, overspeed: false,
       landed: false, crashed: false, crash: null, touchdown: null, rough: false,
-      shake: 0, turb: 0, inStorm: 0,
+      shake: 0, turb: 0, inStorm: 0, gust: 0, gustKt: contract.wind.kt,
       wind: { x: 0, z: 0, kt: contract.wind.kt, dir: contract.wind.dir },
       trails: [[], [], [], []], trailAcc: 0, autoBrake: false,
       ev: ev(), time: 0
@@ -39,7 +39,9 @@
   F.toggleFlaps = function (s) { if (!s.crashed) s.flaps = (s.flaps + 1) % 4; };
 
   // Landing grade from sink rate, lateral offset, touchdown zone, speed and bank.
-  F.gradeLanding = function (m, rwyLen) {
+  // Optional third argument `gust` = { bonus: 0..1 } rewards handling a gusty crosswind at touchdown with up to
+  // +5 handling points (the crosswind bar only appears on gusty landings; calm landings keep the classic 100 scale).
+  F.gradeLanding = function (m, rwyLen, gust) {
     const pts = {};
     const sink = Math.max(0, m.sink);
     pts.sink = sink <= 0.6 ? 30 : sink <= 1.2 ? 27 : sink <= 2.0 ? 23 : sink <= 3.0 ? 16 : sink <= 4.2 ? 9 : 2;
@@ -51,9 +53,12 @@
     const dv = Math.abs(m.speed - 34);
     pts.speed = dv <= 3 ? 15 : dv <= 6 ? 12 : dv <= 10 ? 8 : dv <= 16 ? 4 : 1;
     pts.bank = m.bank <= 2 ? 5 : m.bank <= 5 ? 3 : m.bank <= 9 ? 1 : 0;
-    const score = pts.sink + pts.center + pts.zone + pts.speed + pts.bank;
+    const max = { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 };
+    const gb = gust && gust.bonus > 0 ? U.clamp(gust.bonus, 0, 1) : 0;
+    let score = pts.sink + pts.center + pts.zone + pts.speed + pts.bank;
+    if (gb > 0) { pts.xwind = Math.round(5 * gb); max.xwind = 5; score += pts.xwind; }
     const grade = score >= 93 ? 'A+' : score >= 85 ? 'A' : score >= 75 ? 'B' : score >= 62 ? 'C' : score >= 48 ? 'D' : 'F';
-    return { score, grade, pts, max: { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 } };
+    return { score, grade, pts, max };
   };
   F.gradeMult = { 'A+': 0.25, 'A': 0.18, 'B': 0.10, 'C': 0, 'D': -0.15, 'F': -0.4 };
 
@@ -79,8 +84,11 @@
       if (sink > 6.2) { crash(state, 'crash.runway', { v: sink.toFixed(1) }); return; }
       if (Math.abs(d) < 0.76) { crash(state, 'crash.rough'); return; }
       if (state.speed > 96) { crash(state, 'crash.structure'); return; }
-      // regular runway touchdown
-      const g = F.gradeLanding({ sink, lateral: lat, zone, speed: state.speed, bank: bankDeg }, rw.ap.len);
+      // regular runway touchdown: a gusty crosswind handled cleanly earns up to +5 handling points
+      const wr = F.windRel(state), xwindKt = Math.abs(wr.cross), gustKt = state.gustKt || state.wind.kt || 0;
+      const baseKt = state.wind.kt || gustKt, gustExcess = Math.max(0, gustKt - baseKt);
+      const gustBonus = sink <= 2.6 && bankDeg <= 9 && xwindKt >= 4 && gustExcess >= 2 ? U.clamp((xwindKt * 0.5 + gustExcess * 0.5) / 11, 0, 1) : 0;
+      const g = F.gradeLanding({ sink, lateral: lat, zone, speed: state.speed, bank: bankDeg }, rw.ap.len, { bonus: gustBonus });
       let dmg = 0;
       if (sink > 2.2) dmg += Math.round((sink - 2.2) * 6);
       if (Math.abs(lat) > 22) dmg += 6;
@@ -91,7 +99,8 @@
       state.yaw = U.rad(rw.ap.hdg + (dirSign < 0 ? 180 : 0));
       state.touchdown = {
         grade: g.grade, score: g.score, pts: g.pts, max: g.max, sink, lateral: lat, zone,
-        speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: rw.ap.id, rough: false, damage: dmg, dirSign
+        speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: rw.ap.id, rough: false, damage: dmg, dirSign,
+        xwindKt, gustKt, gustBonus
       };
       state.ev.landed = true;
       return;
@@ -138,12 +147,15 @@
       if (d < env.storm.r * 1.04) inside = (1 - U.smooth(env.storm.r * 0.52, env.storm.r * 1.04, d)) * env.storm.intensity;
     }
     const tf = 0.56 + 0.44 * U.sat(agl / 75);
-    const gust = 1 + 0.22 * Math.sin(t * 0.83 + 1.1) + 0.1 * Math.sin(t * 2.1 + 0.4);
+    // gust envelope: a slow swell plus a faster ripple (range about -1..1); gusts push harder above the surface layer
+    const gw = Math.sin(t * 0.83 + 1.1) * 0.62 + Math.sin(t * 2.1 + 0.4) * 0.38;
+    const gust = 1 + 0.30 * gw;
     wx = wx * gust * tf + inside * 5.0 * (Math.sin(t * 1.9) + 0.55 * Math.sin(t * 4.3 + 1.2));
     wz = wz * gust * tf + inside * 5.0 * (Math.cos(t * 1.57 + 0.6) + 0.55 * Math.sin(t * 3.7 + 0.3));
     const headwind = -(wx * fwdHx + wz * fwdHz);
-    state.wind.x = wx; state.wind.z = wz;
-    state.inStorm = inside; state.turb = U.clamp(inside + Math.abs(gust - 1) * 0.15, 0, 1.2);
+    state.wind.x = wx; state.wind.z = wz; state.wind.kt = env.wind.kt; state.wind.dir = env.wind.dir;
+    state.gust = gw; state.gustKt = Math.round(env.wind.kt * (1 + 0.30 * Math.max(0, gw))); // reported peak gust (kt)
+    state.inStorm = inside; state.turb = U.clamp(inside + Math.abs(gust - 1) * 0.22, 0, 1.2);
 
     // ---- engine: throttle, fuel burn, temperature ----
     state.throttle = U.clamp(state.throttle + (input.throttle || 0) * 0.62 * dt, 0, 1);
@@ -283,7 +295,7 @@
     const fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = Math.cos(s.yaw), rz = Math.sin(s.yaw);
     const head = -(dx * fx + dz * fz), cross = dx * rx + dz * rz; // head: headwind +, cross: from right +
     // angle of the "wind blows toward" vector relative to the nose (0 = from ahead, +PI/2 = from right)
-    return { mag: mag / KT, head: head / KT, cross: cross / KT, relAngle: Math.atan2(cross, -head), fromDir: s.wind.dir, kt: s.wind.kt };
+    return { mag: mag / KT, head: head / KT, cross: cross / KT, relAngle: Math.atan2(cross, -head), fromDir: s.wind.dir, kt: s.wind.kt, gust: s.gustKt || s.wind.kt };
   };
 
   AP.Flight = F;

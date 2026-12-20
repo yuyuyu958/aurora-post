@@ -27,7 +27,7 @@
     const params = new URLSearchParams(window.location.search);
     const langParam = params.get('lang');
     G.shot = params.get('shot');
-    if (['title', 'flight', 'landing', 'debrief'].indexOf(G.shot) < 0) G.shot = null;
+    if (['title', 'flight', 'landing', 'debrief', 'cockpit'].indexOf(G.shot) < 0) G.shot = null;
     G.noSave = !!G.shot;
     AP.DBG = params.get('dbg') || '';
     resize();
@@ -267,8 +267,10 @@
     return AP.Camera.make(eye, tgt, [0, 1, 0], rig.fov, G.aspect, f.roll * 0.1);
   }
   function camCockpit(f) {
-    const t = G.time, b = M.basis(f.yaw + G.lookYaw * 0.8, f.pitch - 0.07 + G.lookPitch * 0.8, f.roll);
-    const eye = [f.x + b.U[0] * 1.9 + b.F[0] * 1.5, f.y + b.U[1] * 1.9 + b.F[1] * 1.5, f.z + b.U[2] * 1.9 + b.F[2] * 1.5];
+    // pilot's eye just above the glareshield: the nose deck fills the lower centre while the aurora, gate and
+    // coastline stay framed by the windshield; the HUD paints the canopy pillars and prop-blur arcs on top
+    const t = G.time, b = M.basis(f.yaw + G.lookYaw * 0.8, f.pitch - 0.05 + G.lookPitch * 0.8, f.roll);
+    const eye = [f.x + b.U[0] * 1.66 + b.F[0] * 2.3, f.y + b.U[1] * 1.66 + b.F[1] * 2.3, f.z + b.U[2] * 1.66 + b.F[2] * 2.3];
     const sh = (f.shake || 0) * 0.05, sy = (U.noise2(t * 22, 1) - 0.5) * sh * 2, sxp = (U.noise2(t * 18, 4) - 0.5) * sh * 2;
     const dir = U.vnorm([b.F[0] + b.R[0] * sxp, b.F[1] + sy, b.F[2] + b.R[2] * sxp]);
     return AP.Camera.make(eye, [eye[0] + dir[0] * 200, eye[1] + dir[1] * 200, eye[2] + dir[2] * 200], [0, 1, 0], 70, G.aspect, f.roll + sxp * 0.6, 0.25, 46000);
@@ -301,7 +303,8 @@
     const pl = {
       x: f.x, y: f.y, z: f.z, yaw: f.yaw, pitch: f.pitch, roll: f.roll, throttle: f.throttle, rpm: rpm,
       propAngle: f.propAngle || 0, gear: f.gear, flaps: f.flaps, rollIn: f.rollIn || 0, pitchIn: f.pitchIn || 0, yawIn: f.yawIn || 0,
-      landingLight: f.landingLight !== false, crashed: f.crashed, trails: f.trails, title: !!titleLike
+      landingLight: f.landingLight !== false, crashed: f.crashed, trails: f.trails, title: !!titleLike,
+      onGround: !!f.onGround, groundSpeed: f.groundSpeed || 0
     };
     return pl;
   }
@@ -350,6 +353,10 @@
       G.camRig = null; updateCamera(0);
     } else if (kind === 'flight') {
       AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.0; G.lookPitch = 0; G.shotStaged = true;
+      updateCamera(0.016); updateCamera(0.016);
+    } else if (kind === 'cockpit') {
+      // bonus staged scene (?shot=cockpit): chase-flight staging seen from the pilot's seat with the gauge panel
+      AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'cockpit'; G.camRig = null; G.lookYaw = 0; G.lookPitch = 0; G.shotStaged = true;
       updateCamera(0.016); updateCamera(0.016);
     } else if (kind === 'landing') {
       AP.Mission.stageLanding(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = -0.21; G.lookPitch = 0; G.shotStaged = true;

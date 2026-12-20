@@ -453,11 +453,13 @@
       const parts = [
         ['part.sink', r.pts.sink, r.max.sink], ['part.center', r.pts.center, r.max.center], ['part.zone', r.pts.zone, r.max.zone], ['part.speed', r.pts.speed, r.max.speed], ['part.bank', r.pts.bank, r.max.bank]
       ];
+      if (r.max.xwind && r.pts.xwind !== undefined) parts.push(['part.xwind', r.pts.xwind, r.max.xwind]);
+      const pStep = parts.length > 5 ? 19.4 : 23, pTop = parts.length > 5 ? 284 : 288;
       parts.forEach((pt, i) => {
-        const yy = 288 + i * 23, col = pt[1] / pt[2] >= 0.85 ? C.teal : pt[1] / pt[2] >= 0.55 ? C.amberHi : C.red;
-        UI.text(ctx, L(pt[0]), 488, yy, FONT(700, 10.5), C.dim, 'left');
-        UI.bar(ctx, 592, yy - 8, 172, 8, pt[1] / pt[2], col);
-        UI.text(ctx, pt[1] + '/' + pt[2], 820, yy, FONT(700, 11.5), C.cream, 'right');
+        const yy = pTop + i * pStep, col = pt[1] / pt[2] >= 0.85 ? C.teal : pt[1] / pt[2] >= 0.55 ? C.amberHi : C.red;
+        UI.text(ctx, L(pt[0]), 488, yy, FONT(700, parts.length > 5 ? 10 : 10.5), C.dim, 'left');
+        UI.bar(ctx, 592, yy - 8, 172, parts.length > 5 ? 7 : 8, pt[1] / pt[2], col);
+        UI.text(ctx, pt[1] + '/' + pt[2], 820, yy, FONT(700, parts.length > 5 ? 11 : 11.5), C.cream, 'right');
       });
     }
     UI.panel(ctx, 468, 414, 370, 198, { r: 11 });

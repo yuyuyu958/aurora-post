@@ -136,6 +136,7 @@
     const fuelPct = f.fuel, lowFuel = fuelPct <= D.BINGO_PCT;
     ctx.save();
     ctx.lineJoin = 'round';
+    if (g.viewMode === 'cockpit') HUD.cockpitFrame(ctx, g);
     // ---------- top bar ----------
     UI.panel(ctx, 18, 12, 1244, 46, { r: 10, tick: true, lw: 1.3 });
     UI.emblem(ctx, 43, 35, 15);
@@ -261,7 +262,8 @@
       ctx.save(); ctx.translate(wx, wy); ctx.rotate(wr.relAngle);
       ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fillStyle = C.teal; ctx.fill(); ctx.restore();
       UI.text(ctx, L('hud.wind'), 720, 676, AP.font(700, 9.5), C.teal, 'left');
-      UI.text(ctx, Math.round(wr.fromDir) + '° / ' + String(Math.round(f.wind.kt)).padStart(2, '0') + ' ' + L('kt'), 720, 693, AP.font(700, 15), C.cream, 'left');
+      const baseKt = Math.round(f.wind.kt), gustShow = wr.gust && wr.gust >= baseKt + 3;
+      UI.text(ctx, Math.round(wr.fromDir) + '° / ' + String(baseKt).padStart(2, '0') + (gustShow ? 'G' + String(wr.gust).padStart(2, '0') : '') + ' ' + L('kt'), 720, 693, AP.font(700, 15), C.cream, 'left');
       UI.text(ctx, (wr.head >= 0 ? 'HD ' : 'TL ') + Math.abs(Math.round(wr.head)) + '  ' + 'XW ' + (wr.cross >= 0 ? 'R' : 'L') + Math.abs(Math.round(wr.cross)), 978, 690, AP.font(600, 11.5), C.dim, 'right');
       // attitude indicator
       HUD.attitude(ctx, 640, 590, 62, f, t);
@@ -621,6 +623,43 @@
     UI.text(ctx, L('ui.bigmapClose'), lx, my0 + ms - 14, AP.font(700, 13), C.amberHi, 'left');
   };
 
+  // Cockpit canopy framing drawn behind the HUD glass: windshield A-pillars, top bow, glareshield lip and the
+  // hazy arcs of the spinning propellers at the lower corners (sells the pilot's-seat view without hiding the sky).
+  HUD.cockpitFrame = function (ctx, g) {
+    const t = g.time || 0;
+    // canopy bow across the top of the windshield
+    let lg = ctx.createLinearGradient(0, 40, 0, 128); lg.addColorStop(0, 'rgba(4,7,18,0.92)'); lg.addColorStop(0.7, 'rgba(5,8,22,0.72)'); lg.addColorStop(1, 'rgba(5,8,22,0)');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(0, 40); ctx.lineTo(1280, 40); ctx.lineTo(1280, 100); ctx.quadraticCurveTo(640, 132, 0, 100); ctx.closePath(); ctx.fill();
+    // A-pillars sweeping from the canopy corners down to the glareshield
+    for (let s = -1; s <= 1; s += 2) {
+      const x0 = s < 0 ? 0 : 1280, xa = s < 0 ? 176 : 1104, xb = s < 0 ? 116 : 1164, xc = s < 0 ? 236 : 1044, xd = s < 0 ? 282 : 998;
+      ctx.beginPath(); ctx.moveTo(x0, 96); ctx.lineTo(xa, 96); ctx.lineTo(xb + (s < 0 ? 34 : -34), 566); ctx.lineTo(xc - (s < 0 ? 10 : -10), 566); ctx.closePath();
+      const pg = ctx.createLinearGradient(x0, 0, xd, 0); pg.addColorStop(0, 'rgba(4,7,18,0.94)'); pg.addColorStop(0.72, 'rgba(8,12,28,0.82)'); pg.addColorStop(1, 'rgba(12,18,38,0.5)');
+      ctx.fillStyle = pg; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,179,71,0.22)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(xd, 110); ctx.lineTo(xb + (s < 0 ? 34 : -34), 566); ctx.stroke();
+      // prop-blur arc: faint translucent sweep of the spinning blades beyond each windshield corner
+      const px = s < 0 ? 214 : 1066, py = 540, rot = t * 11 * s;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(rot * 0.08);
+      for (let k = 0; k < 5; k++) {
+        const a0 = k * 1.2566 + rot, a1 = a0 + 0.75;
+        ctx.strokeStyle = 'rgba(255,214,150,' + (0.10 + 0.05 * Math.sin(t * 5 + k)).toFixed(2) + ')'; ctx.lineWidth = 7 - k * 0.6;
+        ctx.beginPath(); ctx.arc(0, 0, 92 - k * 9, a0, a1); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(0, 0, 9, 0, 6.2832); ctx.fillStyle = 'rgba(255,179,71,0.55)'; ctx.fill(); ctx.restore();
+    }
+    // side consoles filling the lower corners (they frame the nose deck and carry the minimap / status panels)
+    for (let s = -1; s <= 1; s += 2) {
+      const cx0 = s < 0 ? 0 : 1016, cx1 = s < 0 ? 266 : 1280;
+      const cg = ctx.createLinearGradient(0, 552, 0, 720); cg.addColorStop(0, 'rgba(9,12,26,0.55)'); cg.addColorStop(0.22, 'rgba(8,11,24,0.94)'); cg.addColorStop(1, 'rgba(4,6,16,0.98)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(cx0, 720); ctx.lineTo(cx0 + (s < 0 ? 18 : -18), 556); ctx.lineTo(cx1, 548); ctx.lineTo(cx1, 720); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,179,71,0.24)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(cx0 + (s < 0 ? 20 : -20), 558); ctx.lineTo(cx1, 550); ctx.stroke();
+    }
+    // glareshield lip just above the instrument panel
+    lg = ctx.createLinearGradient(0, 500, 0, 574); lg.addColorStop(0, 'rgba(5,8,20,0)'); lg.addColorStop(0.62, 'rgba(5,8,20,0.86)'); lg.addColorStop(1, 'rgba(9,12,24,0.96)');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(150, 574); ctx.quadraticCurveTo(640, 508, 1130, 574); ctx.lineTo(1130, 596); ctx.lineTo(150, 596); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,179,71,0.26)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(170, 570); ctx.quadraticCurveTo(640, 504, 1110, 570); ctx.stroke();
+  };
+
   // Cockpit instrument panel (viewMode === 'cockpit'): five round gauges and a small annunciator.
   HUD.cockpitPanel = function (ctx, g, chips) {
     const f = g.flight, t = g.time, x = 256, y = 566, w = 768, h = 140;
@@ -637,24 +676,24 @@
     const needle = (cx, a, len, col, wd) => { ctx.save(); ctx.translate(cx, cy); ctx.rotate(a); ctx.strokeStyle = col; ctx.lineWidth = wd || 2.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(0, -len); ctx.stroke(); ctx.restore(); ctx.beginPath(); ctx.arc(cx, cy, 4, 0, 6.2832); ctx.fillStyle = C.amber; ctx.fill(); };
     const ticks = (cx, n, r0, r1, col) => { ctx.strokeStyle = col || 'rgba(247,239,226,0.6)'; ctx.lineWidth = 1.4; for (let i = 0; i < n; i++) { const a = i / n * 6.2832 - Math.PI / 2; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.stroke(); } };
     // 1. Airspeed
-    let cx = x + 66; dial(cx, 'AIRSPEED', 'KT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + U.sat(f.speed * 1.94384 / 180) * Math.PI * 1.5, R - 12, C.amberHi);
+    let cx = x + 66; dial(cx, L('ck.airspeed'), 'KT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + U.sat(f.speed * 1.94384 / 180) * Math.PI * 1.5, R - 12, C.amberHi);
     UI.text(ctx, String(Math.round(f.speed * 1.94384)), cx, cy + 24, AP.font(700, 15), C.cream, 'center');
     // 2. Attitude
-    cx += 128; dial(cx, 'ATTITUDE', '');
+    cx += 128; dial(cx, L('ck.attitude'), '');
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R - 6, 0, 6.2832); ctx.clip(); ctx.translate(cx, cy); ctx.rotate(-f.roll); ctx.translate(0, U.clamp(f.pitch, -1.1, 1.1) * 46);
     ctx.fillStyle = '#2a6ab0'; ctx.fillRect(-60, -70, 120, 70); ctx.fillStyle = '#6b4320'; ctx.fillRect(-60, 0, 120, 70);
     ctx.strokeStyle = '#ffe2a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-60, 0); ctx.lineTo(60, 0); ctx.stroke(); ctx.restore();
     ctx.strokeStyle = C.amber; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(cx - 16, cy); ctx.lineTo(cx - 5, cy); ctx.moveTo(cx + 5, cy); ctx.lineTo(cx + 16, cy); ctx.stroke();
     // 3. Altimeter
-    cx += 128; dial(cx, 'ALTIMETER', 'FT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + ((f.y * 3.28084) % 1000) / 1000 * Math.PI * 1.5, R - 13, C.amberHi);
+    cx += 128; dial(cx, L('ck.alt'), 'FT'); ticks(cx, 12, R - 8, R - 2); needle(cx, -Math.PI * 0.75 + ((f.y * 3.28084) % 1000) / 1000 * Math.PI * 1.5, R - 13, C.amberHi);
     UI.text(ctx, U.comma(Math.round(f.y * 3.28084 / 10) * 10), cx, cy + 26, AP.font(700, 13), C.cream, 'center');
     // 4. Heading (HSI)
-    cx += 128; dial(cx, 'HEADING', '°');
+    cx += 128; dial(cx, L('ck.heading'), '°');
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(-f.yaw); ticks(0, 12, R - 8, R - 2); ctx.restore();
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(f.roll * 0.15); ctx.beginPath(); ctx.moveTo(0, -R + 8); ctx.lineTo(5, -R + 16); ctx.lineTo(-5, -R + 16); ctx.closePath(); ctx.fillStyle = C.amber; ctx.fill(); ctx.restore();
     needle(cx, 0, R - 14, C.amberHi, 2.8); UI.text(ctx, Math.round(U.wrap360(U.deg(f.yaw))).toString().padStart(3, '0') + '°', cx, cy + 26, AP.font(700, 13), C.cream, 'center');
     // 5. Engine (throttle & temperature)
-    cx += 128; dial(cx, 'ENGINE', 'RPM ×100');
+    cx += 128; dial(cx, L('ck.engine'), 'RPM ×100');
     ctx.strokeStyle = 'rgba(255,90,80,0.75)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, R - 5, -Math.PI * 0.25, Math.PI * 0.1); ctx.stroke();
     needle(cx, -Math.PI * 0.75 + U.sat(f.throttle) * Math.PI * 1.5, R - 14, f.overheat ? C.red : C.teal);
     UI.text(ctx, Math.round(f.engineTemp) + '°', cx, cy + 26, AP.font(700, 14), f.overheat ? C.red : C.cream, 'center');
