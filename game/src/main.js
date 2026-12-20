@@ -185,6 +185,10 @@
     else if (id === 'resume') { if (G.state === 'paused') { G.state = 'flight'; G.photo = false; } }
     else if (id === 'restart') { G.photo = false; startContract(G.contractIdx); }
     else if (id === 'abort') { G.photo = false; gotoTitle(); }
+    else if (id === 'tutorial') {
+      if (G.mission) { if (G.mission.tut && G.mission.tut.active) AP.Mission.skipTutorial(G); else AP.Mission.startTutorial(G, 0); if (G.state === 'paused') { G.state = 'flight'; G.photo = false; } }
+      AP.Audio.blip('ok');
+    }
     else if (id.indexOf('next:') === 0) {
       const ci = parseInt(id.slice(5), 10), slot = (G.report && G.report.next ? G.report.next : []).indexOf(ci);
       if (slot >= 0) { G.debriefSel = slot; debriefActivate(slot); }
@@ -318,6 +322,10 @@
         else if (code === 'KeyF') AP.Flight.toggleFlaps(G.flight);
         else if (code === 'KeyG') AP.Flight.toggleGear(G.flight);
         else if (code === 'KeyM') G.bigMap = !G.bigMap;
+        else if (code === 'KeyT') {
+          // T skips the active guided tutorial prompt, or replays it from step 1 once finished / idle.
+          if (G.mission) { if (G.mission.tut && G.mission.tut.active) { AP.Mission.skipTutorial(G); AP.Audio.blip('click'); } else { AP.Mission.startTutorial(G, 0); AP.Audio.blip('ok'); } }
+        }
         else if (code === 'KeyR') { if (G.mission && G.mission.free) { AP.Mission.toggleFreeRival(G); AP.Audio.blip('click'); } }
         else if (code === 'KeyV') { if (AP.Mission.divert(G)) AP.Audio.blip('warn'); }
         // Space in the air queues a mail drop; on the ground it is only the held takeoff assist (never a drop)
@@ -326,6 +334,7 @@
       case 'paused':
         if (code === 'KeyP') { G.state = 'flight'; G.photo = false; AP.Audio.blip('click'); }
         else if (code === 'KeyC') { G.viewMode = G.viewMode === 'chase' ? 'cockpit' : G.viewMode === 'cockpit' ? 'orbit' : 'chase'; G.cam = null; AP.Audio.blip('click'); }
+        else if (code === 'KeyT') G.onAction('tutorial'); // pause/help: replay or skip the tutorial and resume
         else if (code === 'KeyR') startContract(G.contractIdx);
         else if (code === 'KeyX') gotoTitle();
         break;

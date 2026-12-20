@@ -195,6 +195,7 @@
     const paxLanding = M.landing && !f.landed && !f.crashed;
     if (g.viewMode !== 'cockpit' && !paxLanding && !M.free) { HUD.paxChip(ctx, g, M, f); }
     if (g.viewMode !== 'cockpit' && !paxLanding) { HUD.auroraSciChip(ctx, g, M, f); }
+    if (g.viewMode !== 'cockpit' && !g.lesson && !M.free) HUD.tutorialChip(ctx, g, M, f, paxLanding);
     HUD.navPanel(ctx, g, M, f, hdg);
     // ---------- left: ALT tape + VS ----------
     UI.panel(ctx, 22, 136, 116, 250, { r: 9 });
@@ -590,6 +591,19 @@
     UI.panel(ctx, x, y, w, h, { r: 8, lw: 1.1, stroke: hot ? 'rgba(190,150,255,0.6)' : 'rgba(160,175,215,0.3)' });
     UI.text(ctx, '✦ AURORA SCI · Kp ' + kp + ' · ' + Math.round(surge * 100) + '%', x + 9, y + 16.2, AP.font(700, 9.2), hot ? '#e6d6ff' : C.cream, 'left');
     UI.text(ctx, L('hud.photoK') + ' · ' + L('hud.album') + ' ' + albumN, x + w - 9, y + 16.2, AP.font(700, 8.6), hot ? '#d6b8ff' : C.dim, 'right');
+  };
+
+  // Onboarding tutorial chip (top-left under the cargo / passenger / aurora chips; docks one slot higher in landing mode).
+  HUD.tutorialChip = function (ctx, g, M, f, compact) {
+    const tut = M.tut; if (!tut || !tut.active || g.viewMode === 'cockpit' || g.lesson || M.free) return;
+    const st = U.clamp(tut.step | 0, 0, 3), x = 148, y = compact ? 138 : 196, w = 310, h = 42;
+    UI.panel(ctx, x, y, w, h, { r: 8, lw: 1.2, stroke: 'rgba(255,179,71,0.62)' });
+    UI.rrect(ctx, x + 5, y + 5, 18, 16, 4); ctx.fillStyle = 'rgba(255,179,71,0.24)'; ctx.fill();
+    UI.text(ctx, '▶', x + 14, y + 17.5, AP.font(700, 9.2), C.amberHi, 'center');
+    UI.text(ctx, L('tut.hdr', { n: st + 1, t: 4 }), x + 29, y + 17, AP.font(700, 9.6), C.amber, 'left');
+    UI.text(ctx, L('tut.skip'), x + w - 9, y + 17, AP.font(700, 8.2), 'rgba(215,224,244,0.78)', 'right');
+    UI.text(ctx, UI.ellipsis(ctx, L('tut.s' + (st + 1)), w - 20, AP.font(600, 9.8, 'b')), x + 9, y + 30.5, AP.font(600, 9.8, 'b'), C.cream, 'left');
+    UI.bar(ctx, x + 8, y + 36.5, w - 16, 3, (st + 0.4) / 4, C.amber);
   };
 
   // Thermal/soaring chip (above the co-pilot radio card): live lift when riding a thermal column and the soaring bonus timer.

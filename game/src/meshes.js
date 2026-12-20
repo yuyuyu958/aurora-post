@@ -345,11 +345,11 @@
   // ---------------- Static world structures & lights ----------------
   function buildWorld() {
     const wb = new MB(), lights = [], beacons = [];
-    const addLight = (x, y, z, size, col, a, blink, phase) => lights.push({ x, y, z, size, r: col[0], g: col[1], b: col[2], a: a === undefined ? 1 : a, blink: blink || 0, phase: phase || 0 });
+    const addLight = (x, y, z, size, col, a, blink, phase) => { const o = { x, y, z, size, r: col[0], g: col[1], b: col[2], a: a === undefined ? 1 : a, blink: blink || 0, phase: phase || 0 }; lights.push(o); return o; };
     const WARM = [[1.0, 0.62, 0.26], [1.0, 0.74, 0.38], [1.0, 0.86, 0.62], [1.0, 0.52, 0.2]];
     const local = (ap, u, v) => [ap.x + ap.dirx * u + ap.rx * v, ap.z + ap.dirz * u + ap.rz * v];
 
-    D.AIRPORTS.forEach(ap => {
+    D.AIRPORTS.forEach((ap, api) => {
       const y0 = ap.elev + 0.14, L = ap.len, W = ap.wid;
       // helper: flat quad given (u,v) corners at absolute offset y
       const fq = (u0, u1, v0, v1, off, col) => {
@@ -386,7 +386,8 @@
       // runway edge lights in two clear amber-white rows (30 m spacing), threshold lights (green approach / red far end)
       for (let u = -L / 2; u <= L / 2 + 1; u += 30) for (let s = -1; s <= 1; s += 2) {
         const q = local(ap, u, s * (W / 2 + 2.2));
-        addLight(q[0], ap.elev + 0.95, q[1], 8.5, [1.0, 0.84, 0.56], 1.0, 0, 0);
+        const le = addLight(q[0], ap.elev + 0.95, q[1], 8.5, [1.0, 0.84, 0.56], 1.0, 0, 0);
+        le.kind = 'edge'; le.u = u; le.apP = api; // tagged for the runway edge-light chase pulse
       }
       const nThr = Math.max(5, Math.round(W / 4.2));
       for (let k = 0; k < nThr; k++) {
@@ -463,7 +464,7 @@
         if (gh < 1.6) { lx = t.x + (lx - t.x) * 0.4; lz = t.z + (lz - t.z) * 0.4; }
         const ly = AP.Terrain.groundAt(lx, lz) + 4 + rnd() * 11;
         const col = WARM[Math.floor(rnd() * (rnd() < 0.7 ? 2 : 4))];
-        addLight(lx, ly, lz, 6.0 + rnd() * 5.0, col, 0.82 + rnd() * 0.18, 0, 0);
+        addLight(lx, ly, lz, 6.0 + rnd() * 5.0, col, 0.82 + rnd() * 0.18, 0, 0).kind = 'town'; // tagged for the warm town window-glow halo
       }
       const c = [t.x, AP.Terrain.groundAt(t.x, t.z) + 18, t.z];
       lights.push({ x: c[0], y: c[1], z: c[2], size: t.r * 3.0, r: 1.0, g: 0.5, b: 0.2, a: 0.085 * (t.glow || 0.5), blink: 0, phase: 0 });

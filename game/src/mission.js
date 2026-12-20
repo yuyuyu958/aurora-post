@@ -119,7 +119,7 @@
     return {
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0, wear: 0,
       upgrades: { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 },
-      settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [], fuelGrade: 'avgas', tankering: false, auroraAlbum: [], planeName: '', planeReg: 'AP-000', namingDone: false, flightDay: 0, sortPending: 0, sortPendingCount: 0, sortLast: 0,
+      settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {}, livery: 'classic_red', liveries: [], fuelGrade: 'avgas', tankering: false, auroraAlbum: [], planeName: '', planeReg: 'AP-000', namingDone: false, flightDay: 0, sortPending: 0, sortPendingCount: 0, sortLast: 0, tutorialDone: false,
       feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0, gates: 0, drops: 0, rivalWins: 0, bestScore: 0, landStreak: 0, landStreakBest: 0, species: MS.speciesDefault(), grades: { 'A+': 0, A: 0, B: 0, C: 0, D: 0, F: 0 } }, league: MS.leagueDefault(), townRep: MS.townRepDefault(), prestige: 0, cycleCrown: false, lang: 'en', sound: true
     };
   };
@@ -143,7 +143,7 @@
     if (p.league.rounds === undefined) p.league.rounds = 0; if (p.league.wins === undefined) p.league.wins = 0; if (!p.league.bestPos) p.league.bestPos = 7;
     if (!p.townRep || typeof p.townRep !== 'object') p.townRep = MS.townRepDefault();
     D.AIRPORTS.forEach(a => { if (p.townRep[a.id] === undefined) p.townRep[a.id] = 0; });
-    if (p.planeName === undefined) p.planeName = ''; if (p.planeReg === undefined) p.planeReg = 'AP-000'; if (p.namingDone === undefined) p.namingDone = false; if (p.flightDay === undefined) p.flightDay = 0; if (p.sortPending === undefined) p.sortPending = 0; if (p.sortPendingCount === undefined) p.sortPendingCount = 0; if (p.sortLast === undefined) p.sortLast = 0;
+    if (p.planeName === undefined) p.planeName = ''; if (p.planeReg === undefined) p.planeReg = 'AP-000'; if (p.namingDone === undefined) p.namingDone = false; if (p.flightDay === undefined) p.flightDay = 0; if (p.sortPending === undefined) p.sortPending = 0; if (p.sortPendingCount === undefined) p.sortPendingCount = 0; if (p.sortLast === undefined) p.sortLast = 0; if (p.tutorialDone === undefined) p.tutorialDone = false;
     if (p.fuelGrade === undefined) p.fuelGrade = 'avgas'; if (p.tankering === undefined) p.tankering = false; if (!Array.isArray(p.auroraAlbum)) p.auroraAlbum = [];
     if (p.prestige === undefined) p.prestige = 0;
     if (p.cycleCrown === undefined) p.cycleCrown = false;
@@ -594,6 +594,34 @@
     }
   }
 
+  // ---------------- Onboarding tutorial: first-flight guided prompts (throttle -> climb -> rings -> landing) ----------------
+  // Non-blocking HUD prompts; T skips an active run or replays from step 0 when finished/idle, and the pause (help) overlay has a replay/skip button.
+  MS.startTutorial = function (G, step) {
+    const M = G && G.mission; if (!M) return null;
+    M.tut = { active: true, step: step || 0, t: 0, done: false, skipped: false, completed: false };
+    return M.tut;
+  };
+  MS.finishTutorial = function (G, skipped) {
+    const M = G && G.mission, p = G && G.profile; if (!M) return false;
+    if (M.tut) { M.tut.active = false; M.tut.done = true; M.tut.skipped = !!skipped; M.tut.completed = !skipped; }
+    if (p) { p.tutorialDone = true; if (!G.noSave) MS.saveProfile(p); }
+    return true;
+  };
+  MS.skipTutorial = function (G) { return MS.finishTutorial(G, true); };
+  MS.replayTutorial = function (G) { return MS.startTutorial(G, 0); };
+  function updateTutorial(G, M, f, dt) {
+    const tut = M.tut;
+    if (!tut || !tut.active || M.free || M.lesson) return;
+    tut.t = (tut.t || 0) + dt;
+    if (f.crashed) return;
+    const setStep = (ns) => { if (ns !== tut.step) { tut.step = ns; tut.t = 0; if (G.toast) G.toast('ok'); } };
+    if (tut.step <= 0 && (f.throttle > 0.3 || f.groundSpeed > 5 || !f.onGround)) setStep(1);
+    if (tut.step <= 1 && !f.onGround && (f.agl > 16 || f.airTime > 0.6)) setStep(2);
+    if (tut.step <= 2 && (M.ringsHit >= 1 || M.landing || f.landed)) setStep(3);
+    if (tut.step >= 3 && (f.landed || M.phase === 'rollout' || M.phase === 'done')) MS.finishTutorial(G, false);
+  }
+  MS.tickTutorial = updateTutorial;
+
   // ---------------- Sortie start ----------------
   MS.startSortie = function (G, idx, opts) {
     opts = opts || {};
@@ -643,6 +671,7 @@
     const fcW = MS.forecastFor((G.daily && G.daily.date) || MS.todayStr(), idx)[G.profile.flightDay || 0] || { dir: c.wind.dir, kt: c.wind.kt, tailwindKt: 0 };
     M.windDay = G.profile.flightDay || 0; M.windDir = fcW.dir; M.windKt = fcW.kt; M.windTail = fcW.tailwindKt || 0; M.gustPeak = M.windKt;
     M.auroraShots = []; M.auroraCool = 0; M.reserveWarned = false;
+    M.tut = (!opts.staged && G.profile && G.profile.tutorialDone === false) ? { active: true, step: 0, t: 0, done: false, skipped: false, completed: false } : null;
     G.radio = [];
     MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
     MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: M.windDir, wk: String(M.windKt).padStart(2, '0') });
@@ -730,7 +759,7 @@
     const M = G.mission, f = G.flight, c = G.contract;
     G.freeFlight = false; M.intro = 0; M.phase = 'route'; M.diff = { wind: 1, ice: 1, events: 0, pay: 1, list: [] }; M.emgPlan = []; // lessons stay calm & standard
     const ls = { id: def.id, def, step: 0, done: false, passT: 0, failT: 0, failed: false, flags: { sawSputter: false, safeT: 0 } };
-    M.lesson = ls; G.lesson = ls;
+    M.lesson = ls; G.lesson = ls; M.tut = null;
     if (def.setup === 'gates') {
       const r1 = M.items[0]; f.x = r1.x - r1.nx * 285; f.z = r1.z - r1.nz * 285; f.y = r1.y + 1.2; f.yaw = Math.atan2(r1.nx, -r1.nz); f.pitch = 0.02; f.roll = 0;
       f.speed = 62; f.groundSpeed = 62; f.throttle = 0.55; f.gearDown = false; f.gear = 0; f.flaps = 0; f.onGround = false; f.landed = false; f.airTime = 20; f.landingLight = true;
@@ -832,6 +861,7 @@
   MS.update = function (G, dt) {
     const M = G.mission, f = G.flight, c = G.contract;
     if (!M || !f || M.phase === 'done') return;
+    updateTutorial(G, M, f, dt);
     M.time += dt; M.lastSample += dt; M.dropCooldown = Math.max(0, M.dropCooldown - dt);
     if (M.intro > 0) M.intro -= dt;
     if (M.storm) { M.storm.x += M.storm.dx * dt; M.storm.z += M.storm.dz * dt; }
@@ -1405,6 +1435,7 @@
     M.atc = { step: 2, done: { taxi: true, takeoff: true, approach: false, landing: false }, approachIssued: true, landingIssued: false, pattern: false }; // airborne: approach clearance awaiting Y readback
     M.spotted = { whale: true, puffins: true };
     M.comfort = 94; M.reservePct = 14; M.tankered = false; M.fuelPrice = 1.14; M.fuelGrade = 'avgas'; M.auroraShots = [];
+    M.tut = { active: true, step: 2, t: 0, done: false, skipped: false, completed: false }; // staged flight previews the first-flight rings prompt chip
     M.surgeGates = 1; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 2; // staged at t=168 s on the surge crest: harbour festival under way
     if (M.cellState) { M.cellState.threads = 1; M.cellState.inCell = false; }
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];

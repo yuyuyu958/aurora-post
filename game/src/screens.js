@@ -1046,6 +1046,7 @@
     UI.button(ctx, 'resume', 296, 548, 206, 46, L('ps.resume'), { kind: 'primary', fs: 14.5 });
     UI.button(ctx, 'restart', 514, 548, 232, 46, L('ps.restart'), { fs: 14 });
     UI.button(ctx, 'abort', 758, 548, 232, 46, L('ps.abort'), { fs: 14, kind: 'danger' });
+    UI.button(ctx, 'tutorial', 296, 602, 694, 30, (g.mission && g.mission.tut && g.mission.tut.active) ? L('tut.skipBtn') : L('tut.replayBtn'), { fs: 11, r: 8 });
   };
 
   // ---------------- DEBRIEF / FLIGHT RECORDER ----------------

@@ -192,7 +192,9 @@ window.AP = window.AP || {};
       'st.lamps': 'Night lamps', 'st.deice': 'De-ice boots', 'st.flights': 'Sorties flown', 'st.landings': 'Landings', 'st.pay': 'Career earnings',
       'st.best': 'Best landing', 'st.standard': 'Standard', 'st.enhanced': 'Enhanced', 'st.fitted': 'Fitted', 'st.none': 'None', 'ft.title': 'PILOT LOGBOOK & FEATS',
       'ft.rank': 'PILOT RANK', 'ft.progress': 'PROGRESS TO NEXT RANK', 'ft.list': 'FEATS', 'ft.back': 'ESC — BACK TO ROUTE BOARD', 'ft.unlocked': '{n} / {t} UNLOCKED', 'ft.routes': 'ROUTES COMPLETED',
-      'ft.max': 'TOP RANK REACHED', 'ft.nextRank': 'NEXT: {r}', 'ps.title': 'PAUSED', 'ps.resume': 'P — RESUME', 'ps.restart': 'R — RESTART SORTIE',
+      'ft.max': 'TOP RANK REACHED', 'ft.nextRank': 'NEXT: {r}', 'tut.hdr': 'FLIGHT TUTORIAL · {n}/{t}', 'tut.skip': 'SKIP (T)', 'tut.skipBtn': 'T — SKIP TUTORIAL & RESUME', 'tut.replayBtn': 'T — REPLAY TUTORIAL FROM STEP 1 & RESUME',
+      'tut.s1': 'Hold SHIFT to open the throttle — ease back at 60 kt to lift off.', 'tut.s2': 'Climb with ↑ / W to 150 ft — watch the VERT SPEED tape.', 'tut.s3': 'Follow the cyan diamond and fly through the glowing ring gates.', 'tut.s4': 'Gear G · flaps F · line up with the runway and brake with B.',
+      'ps.title': 'PAUSED', 'ps.resume': 'P — RESUME', 'ps.restart': 'R — RESTART SORTIE',
       'ps.abort': 'X — ABORT TO ROUTE BOARD', 'ps.controls': 'FLIGHT CONTROLS', 'ps.look': 'Hold the mouse and drag to look around the aircraft.',
       'ps.contract': 'CURRENT CONTRACT', 'ps.lang': 'L — SWITCH LANGUAGE', 'ui.sndOn': 'SOUND ON', 'ui.sndOff': 'SOUND OFF', 'ui.bigmap': 'TACTICAL MAP',
       'ui.bigmapClose': 'M — CLOSE MAP'
@@ -364,7 +366,9 @@ window.AP = window.AP || {};
       'hg.back': 'ESC — 返回航线板', 'hg.credits': '积分', 'hg.poor': '积分不足', 'st.power': '引擎功率', 'st.brakes': '制动力', 'st.lamps': '夜航灯', 'st.deice': '机翼除冰',
       'st.flights': '飞行架次', 'st.landings': '着陆次数', 'st.pay': '生涯总收入', 'st.best': '最佳着陆', 'st.standard': '标准', 'st.enhanced': '强化', 'st.fitted': '已装配', 'st.none': '无',
       'ft.title': '飞行日志与成就', 'ft.rank': '飞行员军衔', 'ft.progress': '距下一军衔', 'ft.list': '成就列表', 'ft.back': 'ESC — 返回航线板', 'ft.unlocked': '已解锁 {n} / {t}', 'ft.routes': '已完成航线',
-      'ft.max': '已达最高军衔', 'ft.nextRank': '下一级：{r}', 'ps.title': '已暂停', 'ps.resume': 'P — 继续飞行', 'ps.restart': 'R — 重新开始', 'ps.abort': 'X — 放弃并返回航线板',
+      'ft.max': '已达最高军衔', 'ft.nextRank': '下一级：{r}', 'tut.hdr': '飞行教程 · {n}/{t}', 'tut.skip': '跳过（T）', 'tut.skipBtn': 'T — 跳过教程并继续飞行', 'tut.replayBtn': 'T — 从第 1 步重播教程并继续飞行',
+      'tut.s1': '按住 SHIFT 加大油门——到 60 节时轻拉杆起飞。', 'tut.s2': '用 ↑ / W 爬升到 150 英尺——留意垂直速度表。', 'tut.s3': '跟随青色菱形标记，穿过每一个发光环门。', 'tut.s4': '按 G 放起落架 · F 放襟翼 · 对准跑道，用 B 刹车。',
+      'ps.title': '已暂停', 'ps.resume': 'P — 继续飞行', 'ps.restart': 'R — 重新开始', 'ps.abort': 'X — 放弃并返回航线板',
       'ps.controls': '飞行操作', 'ps.look': '按住鼠标拖动可环视飞机。', 'ps.contract': '当前合同', 'ps.lang': 'L — 切换语言', 'ui.sndOn': '声音开', 'ui.sndOff': '声音关', 'ui.bigmap': '战术地图',
       'ui.bigmapClose': 'M — 关闭地图'
     }

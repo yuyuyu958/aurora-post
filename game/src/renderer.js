@@ -106,8 +106,12 @@ void main(){
   float north = max(dot(dh, vec2(0.0, -1.0)), 0.0);
   float ag = pow(north, 2.0) * exp(-abs(hh - 0.27) * 7.0);
   float aBoost = 0.55 + 1.0 * uAur;
-  col += vec3(0.04, 0.36, 0.28) * ag * aBoost * (0.5 + 0.35 * sin(dir.x * 7.0 + uTime * 0.25)) * (1.0 - uStorm * 0.6);
-  col += vec3(0.26, 0.10, 0.40) * ag * uAur * 0.65 * smoothstep(0.22, 0.62, hh) * (0.55 + 0.45 * sin(dir.x * 3.1 + uTime * 0.18 + 1.3)) * (1.0 - uStorm * 0.6);
+  float raySky = 0.5 + 0.5 * sin(dir.x * 46.0 + uTime * 0.35 + sin(dir.x * 13.0 + uTime * 0.2) * 2.2);
+  float raySky2 = 0.5 + 0.5 * sin(dir.x * 118.0 - uTime * 0.55 + sin(dir.x * 31.0 + uTime * 0.3) * 1.7);
+  col += vec3(0.04, 0.40, 0.30) * ag * aBoost * (0.5 + 0.35 * sin(dir.x * 7.0 + uTime * 0.25)) * (1.0 - uStorm * 0.6);
+  col += vec3(0.07, 0.36, 0.34) * ag * aBoost * (0.30 + 0.70 * raySky * (0.6 + 0.4 * raySky2)) * 0.62 * (1.0 - uStorm * 0.6);
+  col += vec3(0.30, 0.11, 0.46) * ag * uAur * 0.74 * smoothstep(0.22, 0.62, hh) * (0.55 + 0.45 * sin(dir.x * 3.1 + uTime * 0.18 + 1.3)) * (1.0 - uStorm * 0.6);
+  col += vec3(0.46, 0.18, 0.38) * ag * uAur * 0.34 * smoothstep(0.38, 0.74, hh) * (0.5 + 0.5 * raySky) * (1.0 - uStorm * 0.6);
   col += vec3(0.05, 0.26, 0.22) * pow(north, 1.4) * exp(-hh * 5.0) * uAur * 0.35 * (1.0 - uStorm * 0.6);
   col = mix(col, uFogCol, smoothstep(0.0, -0.035, h));
   // stars
@@ -242,21 +246,25 @@ void main(){
   // slow, broad ribbons folded over each other with finer ripples riding on top
   float fold = 0.5 + 0.5 * sin(u * 9.0 + uTime * 0.22 + sin(u * 3.1 + uTime * 0.10) * 1.9 + v * 1.6);
   float fold2 = 0.5 + 0.5 * sin(u * 4.4 - uTime * 0.15 + 1.7 + sin(u * 1.9 + uTime * 0.07) * 1.2 + v * 0.5);
-  float waves = 0.17 + 0.83 * smoothstep(0.28, 0.80, fold * (0.42 + 0.80 * fold2) * 1.62);
+  float fold3 = 0.5 + 0.5 * sin(u * 17.0 + uTime * 0.31 + 0.8 + v * 2.4 + sin(u * 6.3 - uTime * 0.12) * 1.4);
+  float waves = 0.14 + 0.86 * smoothstep(0.26, 0.80, fold * (0.42 + 0.80 * fold2) * 1.62);
+  float bands = smoothstep(0.54, 1.0, fold3);
   // vertical rays: several beating frequencies, strongest near the lower hem so they read as curtain folds from below
-  float rays = 0.58 + 0.26 * sin(u * 86.0 + v * 3.2 + uTime * 0.75) * sin(u * 29.0 - uTime * 0.42 + v * 2.1)
-             + 0.17 * sin(u * 37.0 + v * 1.5 - uTime * 0.55) + 0.10 * sin(u * 131.0 + uTime * 0.9);
-  rays = clamp(rays * (1.14 - 0.32 * v), 0.0, 1.35);
-  float edge = smoothstep(0.0, 0.035, v) * pow(1.0 - v, 1.06);
-  float alpha = clamp(waves * rays, 0.0, 1.0) * edge * uFade;
+  float rays = 0.55 + 0.25 * sin(u * 86.0 + v * 3.2 + uTime * 0.75) * sin(u * 29.0 - uTime * 0.42 + v * 2.1)
+             + 0.16 * sin(u * 37.0 + v * 1.5 - uTime * 0.55) + 0.10 * sin(u * 131.0 + uTime * 0.9);
+  float fine = 0.5 + 0.5 * sin(u * 214.0 + v * 7.0 + uTime * 1.6 + sin(u * 54.0 - uTime * 0.8) * 1.3);
+  rays = clamp(rays * (1.16 - 0.30 * v) + fine * 0.17 * bands, 0.0, 1.45);
+  float edge = smoothstep(0.0, 0.03, v) * pow(1.0 - v, 1.02);
+  float alpha = clamp((waves * 0.86 + bands * 0.24) * rays, 0.0, 1.0) * edge * uFade;
   // hot green hem, teal body, violet crown with a pink upper rim
-  vec3 cLow = vec3(0.16, 1.00, 0.55), cMid = vec3(0.10, 0.80, 0.98), cTop = vec3(0.62, 0.30, 1.00), cPink = vec3(0.96, 0.36, 0.78);
-  vec3 col = mix(cLow, cMid, smoothstep(0.02, 0.30, v)); col = mix(col, cTop, smoothstep(0.34, 0.78, v));
-  col = mix(col, cPink, smoothstep(0.72, 1.0, v) * 0.40);
-  float hem = exp(-v * 20.0) * (0.35 + 0.65 * waves);
-  col += vec3(0.18, 0.66, 0.34) * hem;
-  float gain = 0.86 + 0.32 * rays + 0.30 * uSurge;
-  gl_FragColor = vec4(col * gain, clamp(alpha * (1.04 + 0.34 * uSurge), 0.0, 1.0));
+  vec3 cLow = vec3(0.16, 1.06, 0.56), cMid = vec3(0.08, 0.86, 1.04), cTop = vec3(0.66, 0.30, 1.06), cPink = vec3(1.0, 0.38, 0.80);
+  vec3 col = mix(cLow, cMid, smoothstep(0.02, 0.28, v)); col = mix(col, cTop, smoothstep(0.32, 0.76, v));
+  col = mix(col, cPink, smoothstep(0.66, 1.0, v) * (0.42 + 0.24 * bands));
+  float hem = exp(-v * 19.0) * (0.40 + 0.60 * waves);
+  col += vec3(0.20, 0.72, 0.36) * hem;
+  col += vec3(0.10, 0.30, 0.28) * bands * (1.0 - v) * 0.5;
+  float gain = 0.92 + 0.34 * rays + 0.32 * uSurge + 0.12 * bands;
+  gl_FragColor = vec4(col * gain, clamp(alpha * (1.08 + 0.36 * uSurge), 0.0, 1.0));
 }`;
   const VS_SPR = `
 precision highp float;
@@ -318,9 +326,10 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const curtains = [
       { z: -9200, a: 1050, y: 1900, h: 2700, seed: 0.0 }, { z: -8300, a: 1500, y: 2100, h: 2200, seed: 1.3 },
       { z: -7500, a: 950, y: 1850, h: 1900, seed: 2.1 }, { z: -10200, a: 1200, y: 2500, h: 2900, seed: 3.4 },
-      { z: -6900, a: 1350, y: 1700, h: 2300, seed: 4.2 }, { z: -11600, a: 1500, y: 2650, h: 3600, seed: 5.1 }
+      { z: -6900, a: 1350, y: 1700, h: 2300, seed: 4.2 }, { z: -11600, a: 1500, y: 2650, h: 3600, seed: 5.1 },
+      { z: -6500, a: 1250, y: 1620, h: 1750, seed: 6.3 }, { z: -10600, a: 1750, y: 2780, h: 3950, seed: 7.7 }
     ];
-    const pos = [], uv = [], N = 64, X0 = -13500, X1 = 13500;
+    const pos = [], uv = [], N = 72, X0 = -13500, X1 = 13500;
     curtains.forEach(c => {
       const idx = pos.length / 3;
       for (let i = 0; i <= N; i++) {
@@ -648,15 +657,15 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const f = scene.plane, trails = f.trails; let n = 0; const D_ = Q.trailData;
     for (let k = 0; k < 4; k++) {
       const arr = trails[k]; if (!arr || arr.length < 2) continue;
-      const wing = k < 2, cr = wing ? 0.55 : 0.86, cg = wing ? 0.93 : 0.86, cb = wing ? 0.95 : 0.93;
+      const wing = k < 2, cr = wing ? 0.62 : 0.97, cg = wing ? 0.95 : 0.90, cb = wing ? 1.0 : 0.84;
       let prevL = null, prevR = null, prevA = 0;
       for (let i = 0; i < arr.length; i++) {
         const p = arr[i], t = i / (arr.length - 1);
         const dir = i === 0 ? U.vsub(p, arr[1]) : U.vsub(p, arr[i - 1]);
         const side = U.vnorm(U.vcross(dir, U.vsub(cam.eye, [p.x, p.y, p.z])));
-        const w = (wing ? 0.22 + 0.55 * t : 0.16 + 0.8 * t) * (wing ? 1 : 1.25);
+        const w = (wing ? 0.30 + 0.72 * t : 0.22 + 1.0 * t) * (wing ? 1 : 1.2);
         const L = [p.x - side[0] * w, p.y - side[1] * w, p.z - side[2] * w], Rr = [p.x + side[0] * w, p.y + side[1] * w, p.z + side[2] * w];
-        const a = (wing ? 0.26 : 0.20) * Math.pow(1 - t, 1.3) * Math.min(1, t * 9 + 0.25);
+        const a = (wing ? 0.36 : 0.28) * Math.pow(1 - t, 1.15) * Math.min(1, t * 9 + 0.25) * (0.88 + 0.12 * Math.sin(t * 11.0 + k * 1.7));
         if (prevL && n < 4 * 2 * 56 * 6 - 6) {
           const quad = [[prevL, prevA], [prevR, prevA], [Rr, a], [prevL, prevA], [Rr, a], [L, a]];
           for (let q = 0; q < 6; q++) { const o = n * 7, v = quad[q][0]; D_[o] = v[0]; D_[o + 1] = v[1]; D_[o + 2] = v[2]; D_[o + 3] = cr; D_[o + 4] = cg; D_[o + 5] = cb; D_[o + 6] = quad[q][1]; n++; }
@@ -782,6 +791,22 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       else if (l.blink === 3) { const p = (t * 0.95 + l.phase) % 1; const on = p < 0.045 || (p > 0.13 && p < 0.17); a *= on ? 1 : 0.08; }
       if (l.blink === 0 && i % 17 === 5) a *= 0.80 + 0.20 * Math.sin(t * 2.3 + i * 1.7); // subtle window/lamp flicker
       if (scene.todPre > 0.01) a *= 1 - 0.40 * scene.todPre * (0.75 + 0.25 * ((i * 7) % 3) / 2); // town lights dim as the pre-dawn glow rises
+      if (l.kind === 'town') {
+        // richer town window glow: flickering warm halo + amber bloom + bright lamp core around each lit window / street lamp
+        const tw = 0.78 + 0.22 * Math.sin(t * 2.6 + l.phase + i * 1.31);
+        sp('soft', l.x, l.y, l.z, sz * 2.6, 1.0, 0.62, 0.28, a * 0.30 * tw, 0);
+        sp('glow', l.x, l.y, l.z, sz * 1.85, 1.0, 0.70, 0.36, a * 0.30 * tw, 0);
+        sp('glow', l.x, l.y, l.z, sz * 0.72, 1.0, 0.90, 0.66, Math.min(1, a * 0.95), 0);
+      } else if (l.kind === 'edge') {
+        // runway edge lights: travelling chase pulse along both rows (each lamp flares warm-white as the wave passes)
+        const ci = Math.round((l.u || 0) / 30), ph = Math.max(0, Math.sin(t * 4.6 - ci * 0.58 - (l.apP || 0) * 1.4));
+        const ch = Math.pow(ph, 7);
+        if (ch > 0.015) {
+          sp('glow', l.x, l.y + 0.05, l.z, sz + ch * 7.5, 1.0, 0.86 + 0.10 * ch, 0.60 + 0.34 * ch, 0.30 + 0.55 * ch, 0);
+          sp('glow', l.x, l.y + 0.05, l.z, sz + 15 * ch, 1.0, 0.80, 0.48, 0.26 * ch, 0);
+        }
+        sz += ch * 2.4; g = Math.min(1, g + ch * 0.10); b = Math.min(1, b + ch * 0.22);
+      }
       sp('glow', l.x, l.y, l.z, sz, r, g, b, a, 0);
     }
     // ---- seasonal town decorations: winter lantern strings, thaw teal melt-lights, spring rose garlands ----
@@ -956,11 +981,13 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
           const q = lp([s * 2.72, 0.12, 1.55 + k * 1.15]);
           sp('soft', q[0], q[1] + k * 0.06, q[2], 0.85 + k * 0.55, 0.74, 0.66, 0.58, (0.20 - k * 0.032) * (0.45 + 0.55 * rpm), 0);
         }
-        // prop blur discs (translucent, sized to the prop radius)
-        const blurA = (0.20 + 0.42 * U.sat(rpm * 1.15)) * (scene.viewMode === 'cockpit' ? 0.55 : 1);
+        // prop blur discs: layered translucent spinner discs + warm hub glint (sized to the prop radius)
+        const blurA = (0.28 + 0.48 * U.sat(rpm * 1.15)) * (scene.viewMode === 'cockpit' ? 0.58 : 1), blurR = 0.92 + 0.55 * U.sat(rpm);
         AP.World.plane.props.forEach(pc => {
           w = lp([pc.x, pc.y, pc.z - 0.12]);
-          sp('disc', w[0], w[1], w[2], 1.56, 0.86, 0.9, 1.0, blurA, 0);
+          sp('disc', w[0], w[1], w[2], 1.80 * blurR, 0.86, 0.92, 1.0, blurA, 0);
+          sp('disc', w[0], w[1], w[2], 1.34 * blurR, 1.0, 0.96, 0.86, blurA * 0.55, 0);
+          sp('glow', w[0], w[1], w[2], 0.70, 1.0, 0.90, 0.74, 0.30 * U.sat(rpm * 1.4), 0);
         });
         if (pl.landingLight && scene.viewMode !== 'orbit') {
           AP.World.plane.lamps.forEach(lm => {
