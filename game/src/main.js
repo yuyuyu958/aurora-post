@@ -389,6 +389,13 @@
     const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
+    // dynamic time-of-night: dusk -> deep night -> pre-dawn rim as the sortie progresses (title/staged flight stay peak night)
+    let todP = 0.5, todDusk = 0, todPre = 0;
+    if (st === 'flight' || st === 'paused') {
+      if (G.shotStaged) { if (G.stageKind === 'landing') { todP = 0.94; todPre = 0.62; } }
+      else if (G.mission && G.contract && G.contract.par) { todP = U.sat(G.mission.time / G.contract.par); todDusk = 1 - U.smooth(0, 0.26, todP); todPre = U.smooth(0.72, 1.0, todP) * 0.9; }
+    }
+    scene.todP = todP; scene.todDusk = todDusk; scene.todPre = todPre;
     if (st === 'debrief') scene.surge = 0.92;
     else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook') scene.surge = G.mission ? 1.0 : 0.5;
     else if (G.mission) { scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl; scene.dawn = G.contract && G.contract.dawn ? 1 : 0; }

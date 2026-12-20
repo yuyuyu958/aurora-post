@@ -612,6 +612,7 @@
     UI.text(ctx, L('st.pay') + ': ' + U.comma(st.pay) + ' c   ·   ' + L('lb.credits') + ': ' + U.comma(st.pay) + ' c', 154, 460, FONT(600, 11), C.dim, 'left');
     UI.text(ctx, L('ft.routes') + ': ' + (p.done || []).length + ' / ' + D.CONTRACTS.length + '   ·   ' + L('hg.owned') + ': ' + D.UPGRADES.filter(u => AP.Mission.upTier(p, u.id) > 0).length + ' / 5', 154, 482, FONT(600, 11), C.dim, 'left');
     UI.bar(ctx, 154, 498, 328, 8, D.UPGRADES.reduce((a, u) => a + AP.Mission.upTier(p, u.id), 0) / (D.UPGRADES.length * (D.MAX_TIER || 3)), C.amber);
+    UI.text(ctx, L('lb.streak') + ': ' + (st.landStreak || 0) + '  ·  ' + L('lb.streakBest') + ' ' + (st.landStreakBest || 0), 154, 530, FONT(700, 12), C.teal, 'left');
     // right: lifetime tiles (4x2)
     const tiles = [
       [L('st.flights'), String(st.flights)], [L('st.landings'), String(st.landings)], [L('lb.gates'), String(st.gates || 0)], [L('lb.drops'), String(st.drops || 0)],
@@ -936,12 +937,12 @@
     UI.panel(ctx, 850, 72, 406, 338, { r: 11 });
     UI.text(ctx, L('db.pay'), 868, 96, FONT(700, 13), C.amber, 'left');
     UI.text(ctx, AP.D(c.name), 1238, 96, FONT(600, 11.5), C.dim, 'right');
-    const lines = r.lines.slice(0, 9);
+    const lines = r.lines.slice(0, 10);
     lines.forEach((ln, i) => {
-      const yy = 120 + i * 19.2, neg = ln.amt < 0, zero = ln.amt === 0;
-      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 268, FONT(600, 11.8, 'b')), 868, yy, FONT(600, 11.8, 'b'), zero ? C.dim : C.cream, 'left');
-      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, 13.2), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
-      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 4.5, 370, 1);
+      const yy = 116 + i * 17.6, neg = ln.amt < 0, zero = ln.amt === 0;
+      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 272, FONT(600, 11.2, 'b')), 868, yy, FONT(600, 11.2, 'b'), zero ? C.dim : C.cream, 'left');
+      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, 12.6), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 4, 370, 1);
     });
     ctx.fillStyle = 'rgba(255,179,71,0.35)'; ctx.fillRect(868, 300, 370, 1.4);
     UI.text(ctx, L('pay.total'), 868, 327, FONT(700, 12.5), C.amber, 'left');

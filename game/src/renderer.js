@@ -85,7 +85,7 @@ attribute vec2 aPos; varying vec2 vP; void main(){ vP = aPos; gl_Position = vec4
 precision highp float;
 varying vec2 vP;
 uniform vec3 uFwd, uRight, uUp, uMoonDir, uMoonCol, uFogCol; uniform vec2 uSunDir, uStormDir;
-uniform float uTanHalf, uAspect, uTime, uStorm, uStormAmt, uFlash, uAur, uDawn;
+uniform float uTanHalf, uAspect, uTime, uStorm, uStormAmt, uFlash, uAur, uDawn, uTodDusk, uTodPre;
 float hash(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 void main(){
   vec3 dir = normalize(uFwd + uRight * (vP.x * uAspect * uTanHalf) + uUp * (vP.y * uTanHalf));
@@ -116,7 +116,7 @@ void main(){
   vec3 sp = (vec3(fract(hsh * 91.7), fract(hsh * 17.3), fract(hsh * 57.1)) - 0.5) * 0.55;
   float star = smoothstep(0.13, 0.0, length(f - sp)) * step(0.67, hsh);
   float tw = 0.6 + 0.4 * sin(uTime * (1.5 + fract(hsh * 7.0) * 3.0) + hsh * 30.0);
-  col += vec3(0.78, 0.88, 1.0) * star * tw * smoothstep(0.03, 0.3, h) * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.7) * 1.7;
+  col += vec3(0.78, 0.88, 1.0) * star * tw * smoothstep(0.03, 0.3, h) * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.7) * 1.7 * (1.0 - 0.38 * uTodPre - 0.25 * uTodDusk);
   // moon: crisp disc with soft maria, halo and wide veil
   float md = dot(dir, uMoonDir);
   float disc = smoothstep(0.99930, 0.99956, md);
@@ -158,6 +158,13 @@ void main(){
   float cell3 = pow(max(dot(dh, normalize(vec2(0.25, -0.97))), 0.0), 12.0);
   float lb = exp(-hh * 10.0);
   col += vec3(0.58, 0.66, 1.0) * lb * (cell1 * lf1 * 0.8 + cell2 * lf2 * 0.55 + cell3 * lf3 * 0.5) * (1.0 - clamp(uStorm, 0.0, 1.0) * 0.4);
+  // dynamic time-of-night: warm dusk lift at departure, then a cool violet/rose pre-dawn rim in the east late in a sortie
+  if (uTodDusk > 0.001) { col += vec3(0.92, 0.44, 0.20) * exp(-hh * 9.0) * uTodDusk * 0.34; col = mix(col, vec3(0.045, 0.075, 0.19), uTodDusk * 0.16 * smoothstep(0.0, 0.45, hh)); }
+  if (uTodPre > 0.001) {
+    float ed = pow(max(dot(dh, normalize(vec2(0.86, -0.50))), 0.0), 1.8);
+    col += mix(vec3(0.30, 0.24, 0.64), vec3(0.98, 0.48, 0.42), ed) * exp(-hh * 5.2) * uTodPre * (0.42 + 0.58 * ed);
+    col += vec3(0.34, 0.36, 0.78) * exp(-hh * 2.3) * uTodPre * 0.20;
+  }
   // dawn palette (Polar Dawn contract): amber-pink horizon glow ahead of the southbound leg under a lilac sky
   if (uDawn > 0.001) {
     float east = pow(max(dot(dh, normalize(vec2(0.62, 0.78))), 0.0), 2.2);
@@ -470,8 +477,12 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const moonCol = [(0.66 + 0.2 * dawn) * (1 - fogMix * 0.35), (0.75 * (1 - dawn * 0.45)) * (1 - fogMix * 0.35), 0.95 * (1 - fogMix * 0.35)];
     const warmCol = [(0.46 * (1 - fogMix * 0.6) + flash * 0.3 + dawn * 0.62), (0.24 * (1 - fogMix * 0.6) + flash * 0.32 + dawn * 0.32), (0.10 * (1 - fogMix * 0.6) + flash * 0.4 + dawn * 0.16)];
     const fillDim = (1 - fogMix * 0.35) * (1 - inside * 0.45);
+    const todP = scene.todP === undefined ? 0.5 : scene.todP, todDusk = U.sat(scene.todDusk || 0), todPre = U.sat(scene.todPre || 0);
+    const moonDir = U.vnorm([MOON[0] + (0.5 - todP) * 0.22, MOON[1] + (0.5 - todP) * 0.07, MOON[2]]); // moon drifts slowly across the sortie
+    if (todPre > 0) { amb[0] += todPre * 0.05; amb[1] += todPre * 0.03; amb[2] += todPre * 0.06; warmCol[0] += todPre * 0.22; warmCol[1] += todPre * 0.10; warmCol[2] += todPre * 0.16; }
+    if (todDusk > 0) { amb[0] += todDusk * 0.04; amb[1] += todDusk * 0.02; warmCol[0] += todDusk * 0.06; }
     const surge = U.sat(scene.surge === undefined ? 0 : scene.surge); // 0..1 aurora surge level (from mission)
-    const aurVis = surge * (1 - 0.6 * dawn); // aurora washes out as the dawn sky brightens
+    const aurVis = surge * (1 - 0.6 * dawn) * (1 - 0.42 * todPre + 0.10 * todDusk); // aurora fades toward pre-dawn, peaks with surge
     const fillCol = [(0.23 - 0.02 * surge + dawn * 0.09) * fillDim + flash * 0.25, (0.39 + 0.06 * surge + dawn * 0.04) * fillDim + flash * 0.28, (0.49 + 0.06 * surge - dawn * 0.04) * fillDim + flash * 0.34];
     const env = { fogCol, fogD, amb, moonCol, warmCol, fillCol, inside, inCloud, flash, stormAmt, surge, dawn };
     scene._env = env;
@@ -481,11 +492,11 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     gl.useProgram(skyP.prog); setAttribs(1);
     gl.bindBuffer(gl.ARRAY_BUFFER, Q.sky); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.uniform3fv(skyP.u.uFwd, cam.fwd); gl.uniform3fv(skyP.u.uRight, cam.right); gl.uniform3fv(skyP.u.uUp, cam.up);
-    gl.uniform3fv(skyP.u.uMoonDir, MOON); gl.uniform3fv(skyP.u.uMoonCol, [0.86, 0.9, 1.0]);
+    gl.uniform3fv(skyP.u.uMoonDir, moonDir); gl.uniform3fv(skyP.u.uMoonCol, [0.86, 0.9, 1.0]);
     gl.uniform3fv(skyP.u.uFogCol, fogCol); gl.uniform2fv(skyP.u.uSunDir, SUNSET); gl.uniform2fv(skyP.u.uStormDir, stormAz);
     gl.uniform1f(skyP.u.uTanHalf, Math.tan(U.rad(cam.fov) * 0.5)); gl.uniform1f(skyP.u.uAspect, cam.aspect);
     gl.uniform1f(skyP.u.uTime, t); gl.uniform1f(skyP.u.uStorm, U.sat(inside + inCloud * 0.4));
-    gl.uniform1f(skyP.u.uStormAmt, stormAmt); gl.uniform1f(skyP.u.uFlash, flash); gl.uniform1f(skyP.u.uAur, aurVis); gl.uniform1f(skyP.u.uDawn, dawn);
+    gl.uniform1f(skyP.u.uStormAmt, stormAmt); gl.uniform1f(skyP.u.uFlash, flash); gl.uniform1f(skyP.u.uAur, aurVis); gl.uniform1f(skyP.u.uDawn, dawn); gl.uniform1f(skyP.u.uTodDusk, todDusk); gl.uniform1f(skyP.u.uTodPre, todPre);
     if (!AP.DBG || AP.DBG.indexOf('k') < 0) gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
 
@@ -494,7 +505,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     if (AP.DBG && AP.DBG.indexOf('w') >= 0) { gl.clear(gl.DEPTH_BUFFER_BIT); } else {
     gl.bindBuffer(gl.ARRAY_BUFFER, Q.sea); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.uniformMatrix4fv(seaP.u.uVP, false, cam.vp); gl.uniform3fv(seaP.u.uCam, cam.eye);
-    gl.uniform3fv(seaP.u.uMoonDir, MOON); gl.uniform3fv(seaP.u.uMoonCol, moonCol); gl.uniform3fv(seaP.u.uFogCol, fogCol);
+    gl.uniform3fv(seaP.u.uMoonDir, moonDir); gl.uniform3fv(seaP.u.uMoonCol, moonCol); gl.uniform3fv(seaP.u.uFogCol, fogCol);
     gl.uniform1f(seaP.u.uFog, fogD); gl.uniform1f(seaP.u.uTime, t); gl.uniform1f(seaP.u.uStorm, U.sat(inside * 0.8 + inCloud * 0.4)); gl.uniform1f(seaP.u.uAur, aurVis);
     const shFlat = SHALLOW_BUF; for (let i = 0; i < D.SHALLOW.length; i++) { const s = D.SHALLOW[i]; shFlat[i * 3] = s[0]; shFlat[i * 3 + 1] = s[1]; shFlat[i * 3 + 2] = s[2]; }
     gl.uniform3fv(seaP.u.uShallow, shFlat);
@@ -505,7 +516,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     gl.useProgram(lit.prog); setAttribs(3);
     const P = {};
     if (!AP.DBG || AP.DBG.indexOf('t') < 0) {
-    gl.uniformMatrix4fv(lit.u.uVP, false, cam.vp); gl.uniform3fv(lit.u.uCam, cam.eye); gl.uniform3fv(lit.u.uMoonDir, MOON);
+    gl.uniformMatrix4fv(lit.u.uVP, false, cam.vp); gl.uniform3fv(lit.u.uCam, cam.eye); gl.uniform3fv(lit.u.uMoonDir, moonDir);
     gl.uniform3fv(lit.u.uAmb, amb); gl.uniform3fv(lit.u.uMoonCol, moonCol); gl.uniform3fv(lit.u.uFogCol, fogCol); gl.uniform1f(lit.u.uFog, fogD);
     gl.uniform3fv(lit.u.uWarmDir, WARM); gl.uniform3fv(lit.u.uWarmCol, warmCol);
     gl.uniform3fv(lit.u.uFillDir, FILL); gl.uniform3fv(lit.u.uFillCol, fillCol);
@@ -727,6 +738,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       if (l.blink === 2) { const p = 0.5 + 0.5 * Math.sin(t * 2.6 + l.phase * 3.0); a *= 0.22 + 0.78 * p * p; }
       else if (l.blink === 3) { const p = (t * 0.95 + l.phase) % 1; const on = p < 0.045 || (p > 0.13 && p < 0.17); a *= on ? 1 : 0.08; }
       if (l.blink === 0 && i % 17 === 5) a *= 0.80 + 0.20 * Math.sin(t * 2.3 + i * 1.7); // subtle window/lamp flicker
+      if (scene.todPre > 0.01) a *= 1 - 0.40 * scene.todPre * (0.75 + 0.25 * ((i * 7) % 3) / 2); // town lights dim as the pre-dawn glow rises
       sp('glow', l.x, l.y, l.z, sz, r, g, b, a, 0);
     }
     // ---- harbour life: slow-moving boat lamps and sparkling ice floes (capped tiny counts) ----

@@ -187,8 +187,9 @@
       ctx.restore();
     }
 
-    // ---------- rival ghost race strip (top-right, mirrors the heading ribbon height) ----------
+    // ---------- rival ghost race strip (top-right) + gate streak bar (top-left) mirroring the heading ribbon ----------
     if (M.rival && M.rivalOn !== false) HUD.raceBar(ctx, g, M, f);
+    if (M.totalGates > 0 && !M.free && g.viewMode !== 'cockpit') HUD.streakBar(ctx, g, M);
     // ---------- left: ALT tape + VS ----------
     UI.panel(ctx, 22, 136, 116, 250, { r: 9 });
     UI.text(ctx, L('hud.alt'), 80, 153, AP.font(700, 11), C.teal, 'center');
@@ -297,6 +298,8 @@
       UI.rrect(ctx, 640 - fw / 2, 496, fw, 28, 14); ctx.fillStyle = 'rgba(6,10,28,0.78)'; ctx.fill(); ctx.strokeStyle = 'rgba(77,240,207,0.4)'; ctx.lineWidth = 1.1; ctx.stroke();
       UI.text(ctx, ft, 640, 515, AP.font(700, 12.5), C.teal, 'center');
     }
+    // ---------- live feat-unlock toast ----------
+    if (g.achToast && M.time < g.achToast.until && g.viewMode !== 'cockpit') HUD.achToastDraw(ctx, g, M);
     // ---------- emergency banner + aurora whiteout vignette ----------
     if (M.emg && M.emg.type === 'whiteout' && M.emg.lvl > 0.01) HUD.whiteout(ctx, g, M.emg.lvl);
     if (M.banner && M.time < M.banner.until) {
@@ -310,6 +313,37 @@
     // ---------- warnings & hints ----------
     HUD.warnings(ctx, g, obj, landingMode, hdg);
     if (g.bigMap) HUD.bigMap(ctx, g);
+    ctx.restore();
+  };
+
+  // Gate streak strip (top-left, mirrors the race strip): consecutive clean gates fill six pips and unlock
+  // multiplier tiers ×1.25 / ×1.50 / ×2.00 shown live on the HUD; misses reset the streak.
+  HUD.streakBar = function (ctx, g, M) {
+    const x = 148, y = 64, w = 310, h = 42, s = M.streak || 0, mult = AP.Mission.streakMult(s), tier = s >= 6 ? 'III' : s >= 4 ? 'II' : s >= 2 ? 'I' : '—', hot = s >= 2;
+    UI.panel(ctx, x, y, w, h, { r: 9, lw: 1.1, stroke: hot ? 'rgba(255,179,71,0.55)' : 'rgba(77,240,207,0.28)' });
+    ctx.beginPath(); ctx.arc(x + 15, y + 15, 3.2, 0, 6.2832); ctx.fillStyle = hot ? C.amberHi : C.teal; ctx.fill();
+    UI.text(ctx, AP.L('hud.streak'), x + 24, y + 19, AP.font(700, 10.5), hot ? C.amberHi : C.teal, 'left');
+    UI.text(ctx, '×' + mult.toFixed(2) + ' · ' + AP.L('hud.streakTier', { t: tier }), x + w - 12, y + 19, AP.font(700, 12), hot ? C.amberHi : C.dim, 'right');
+    for (let k = 0; k < 6; k++) {
+      const px = x + 16 + k * 20, py = y + 27, on = k < Math.min(6, s);
+      UI.rrect(ctx, px, py, 16, 7, 3); ctx.fillStyle = on ? (k >= 3 ? C.amberHi : C.amber) : 'rgba(255,255,255,0.09)'; ctx.fill();
+      ctx.strokeStyle = on ? 'rgba(255,220,150,0.7)' : 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    UI.text(ctx, 'STREAK ' + s + (M.bestStreak > s ? '  ·  BEST ' + M.bestStreak : ''), x + w - 12, y + 34, AP.font(700, 9.2, 'm'), hot ? C.cream : C.dim, 'right');
+  };
+
+  // Feat-unlock toast: slides in under the heading ribbon with a gold medal burst when Wren or Control unlocks a feat mid-flight.
+  HUD.achToastDraw = function (ctx, g, M) {
+    const t = g.achToast, left = t.until - M.time, k = U.sat((4.2 - left) / 0.3), fade = U.sat(left / 0.5) * k;
+    const f = D.FEATS.filter(x => x.id === t.id)[0]; if (!f) return;
+    const nm = AP.D(f.name), y = 152 - (1 - k) * 14, w = 268, x = 640 - w / 2;
+    ctx.save(); ctx.globalAlpha = fade;
+    const gl = ctx.createLinearGradient(x, 0, x + w, 0); gl.addColorStop(0, 'rgba(46,32,8,0.94)'); gl.addColorStop(0.5, 'rgba(70,46,10,0.96)'); gl.addColorStop(1, 'rgba(46,32,8,0.94)');
+    UI.rrect(ctx, x, y, w, 40, 20); ctx.fillStyle = gl; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + 24, y + 20, 12, 0, 6.2832); ctx.fillStyle = C.amberHi; ctx.fill(); ctx.strokeStyle = '#fff4d6'; ctx.lineWidth = 1.4; ctx.stroke();
+    UI.text(ctx, '★', x + 24, y + 25, AP.font(700, 13), '#2c1a04', 'center');
+    UI.text(ctx, AP.L('ach.unlocked'), x + 44, y + 15, AP.font(700, 8.8), C.teal, 'left');
+    UI.text(ctx, UI.ellipsis(ctx, nm, w - 58, AP.font(700, 14)), x + 44, y + 31, AP.font(700, 14), C.cream, 'left');
     ctx.restore();
   };
 

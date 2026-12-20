@@ -6,6 +6,7 @@
 (function (AP) {
   const A = { ctx: null, on: true, ready: false, vol: 1 };
   let ctx, master, eng = [], engGain, engFilter, windGain, windFilter, padGain, horn, hornGain, alertGain, alertOsc, noiseBuf;
+  let rainGain, rainFilter, rumbleGain, rumbleFilter; // storm rain patter + landing rollout rumble layers
 
   function gainNode(v) { const g = ctx.createGain(); g.gain.value = v; return g; }
   function osc(type, freq, dest, g) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq; const gn = gainNode(g === undefined ? 1 : g); o.connect(gn); gn.connect(dest); o.start(); return { o, gn, base: freq }; }
@@ -28,6 +29,13 @@
     const wn = ctx.createBufferSource(); wn.buffer = noiseBuf; wn.loop = true;
     windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 420; windFilter.Q.value = 0.6;
     windGain = gainNode(0); wn.connect(windFilter); windFilter.connect(windGain); windGain.connect(master); wn.start();
+    // rain patter (band-passed noise high up) and landing rollout rumble (low-passed noise) — both silent until needed
+    const rn = ctx.createBufferSource(); rn.buffer = noiseBuf; rn.loop = true; rn.playbackRate.value = 1.6;
+    rainFilter = ctx.createBiquadFilter(); rainFilter.type = 'bandpass'; rainFilter.frequency.value = 2600; rainFilter.Q.value = 0.9;
+    rainGain = gainNode(0); rn.connect(rainFilter); rainFilter.connect(rainGain); rainGain.connect(master); rn.start();
+    const rm = ctx.createBufferSource(); rm.buffer = noiseBuf; rm.loop = true; rm.playbackRate.value = 0.55;
+    rumbleFilter = ctx.createBiquadFilter(); rumbleFilter.type = 'lowpass'; rumbleFilter.frequency.value = 95; rumbleFilter.Q.value = 0.7;
+    rumbleGain = gainNode(0); rm.connect(rumbleFilter); rumbleFilter.connect(rumbleGain); rumbleGain.connect(master); rm.start();
     // ambient pad: warm minor chord with slow shimmer
     const padFilter = ctx.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = 680;
     padGain = gainNode(0.1); padFilter.connect(padGain); padGain.connect(master);
@@ -67,7 +75,36 @@
     const alert = g.alertPulse > 0 ? 1 : 0;
     alertGain.gain.setTargetAtTime(alert * 0.06, t, 0.03);
     alertOsc.o.frequency.setTargetAtTime(880 + (g.alertHi ? 180 : 0), t, 0.02);
-    if (!A.on) { A._wasLanded = !!(f && f.landed); A._radLen = g.radio ? g.radio.length : 0; A._radT = g.radio && g.radio.length ? g.radio[g.radio.length - 1].t : -1; return; }
+    // soundscape depth: rain patter inside storm cells/fronts + landing rollout rumble (both respect mute via master gain)
+    const stormLvl = (f && (state === 'flight' || state === 'paused')) ? (f.inStorm || 0) : 0;
+    rainGain.gain.setTargetAtTime(Math.min(0.09, stormLvl * 0.15), t, 0.3);
+    rainFilter.frequency.setTargetAtTime(2300 + spd * 24, t, 0.4);
+    const rollV = (f && state === 'flight' && f.onGround && !f.crashed) ? (f.groundSpeed || 0) : 0;
+    rumbleGain.gain.setTargetAtTime(Math.min(0.24, rollV * 0.0055), t, 0.16);
+    rumbleFilter.frequency.setTargetAtTime(85 + rollV * 3.4, t, 0.2);
+    if (!A.on) { A._wasLanded = !!(f && f.landed); A._radLen = g.radio ? g.radio.length : 0; A._radT = g.radio && g.radio.length ? g.radio[g.radio.length - 1].t : -1; A._lastState = state; return; }
+    // debrief stamp thud + paper rustle on entering the recorder screen
+    if (state === 'debrief' && A._lastState !== 'debrief') {
+      const o4 = ctx.createOscillator(), g4 = gainNode(0.4); o4.type = 'sine'; o4.connect(g4); g4.connect(master);
+      o4.frequency.setValueAtTime(104, t); o4.frequency.exponentialRampToValueAtTime(42, t + 0.2); g4.gain.setValueAtTime(0.34, t); g4.gain.exponentialRampToValueAtTime(0.001, t + 0.26); o4.start(t); o4.stop(t + 0.3);
+      const pn = ctx.createBufferSource(); pn.buffer = noiseBuf; const pf = ctx.createBiquadFilter(); pf.type = 'bandpass'; pf.frequency.value = 2700; pf.Q.value = 0.8;
+      const pg = gainNode(0.07); pn.connect(pf); pf.connect(pg); pg.connect(master); pg.gain.setValueAtTime(0.075, t + 0.04); pg.gain.exponentialRampToValueAtTime(0.0008, t + 0.36); pn.start(t + 0.04); pn.stop(t + 0.4);
+    }
+    A._lastState = state;
+    // festival distant booms while the aurora surge peaks over the harbour towns
+    const surLvl = (g.mission && AP.Mission && AP.Mission.surgeAt) ? AP.Mission.surgeAt(g.mission.time, g.contractIdx || 0).lvl : 0;
+    const festival = (state === 'flight' || state === 'paused') && surLvl > 0.55 && !(g.shotStaged && g.stageKind === 'landing');
+    if (festival) {
+      if (A._festNext === undefined) A._festNext = t + 0.6;
+      if (t >= A._festNext) {
+        A._festNext = t + 1.6 + Math.random() * 1.4;
+        const bf = 72 + Math.random() * 26, bg = 0.10 + Math.random() * 0.04;
+        const bo = ctx.createOscillator(), bgn = gainNode(bg); bo.type = 'sine'; bo.connect(bgn); bgn.connect(master);
+        bo.frequency.setValueAtTime(bf, t); bo.frequency.exponentialRampToValueAtTime(bf * 0.42, t + 0.55); bgn.gain.setValueAtTime(0.0008, t); bgn.gain.setValueAtTime(bg, t + 0.03); bgn.gain.exponentialRampToValueAtTime(0.0008, t + 0.72); bo.start(t); bo.stop(t + 0.76);
+        const bn = ctx.createBufferSource(); bn.buffer = noiseBuf; const bfilt = ctx.createBiquadFilter(); bfilt.type = 'lowpass'; bfilt.frequency.value = 240 + Math.random() * 120;
+        const bng = gainNode(bg * 0.9); bn.connect(bfilt); bfilt.connect(bng); bng.connect(master); bng.gain.setValueAtTime(bg, t); bng.gain.exponentialRampToValueAtTime(0.0008, t + 0.5); bn.start(t); bn.stop(t + 0.55);
+      }
+    } else A._festNext = undefined;
     // touchdown thump: low body drop + low-passed noise burst on the landing transition
     const landedNow = !!(f && f.landed && !f.crashed && state === 'flight');
     if (landedNow && !A._wasLanded) {
@@ -80,10 +117,12 @@
     // radio static blip whenever a new message lands in the co-pilot log
     const rl = g.radio ? g.radio.length : 0, rT = rl ? g.radio[rl - 1].t : -1;
     if (rl > 0 && (rl !== A._radLen || rT !== A._radT) && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters' && state !== 'settings' && state !== 'logbook') {
-      const sn = ctx.createBufferSource(); sn.buffer = noiseBuf; const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1750; sf.Q.value = 1.1;
-      const sg = gainNode(0.09); sn.connect(sf); sf.connect(sg); sg.connect(master); sg.gain.setValueAtTime(0.09, t); sg.gain.exponentialRampToValueAtTime(0.0008, t + 0.085); sn.start(t); sn.stop(t + 0.1);
-      const o3 = ctx.createOscillator(); o3.type = 'triangle'; const g3 = gainNode(0.05); o3.connect(g3); g3.connect(master);
-      o3.frequency.setValueAtTime(1180, t + 0.07); o3.frequency.setValueAtTime(1480, t + 0.105); g3.gain.setValueAtTime(0.045, t + 0.07); g3.gain.exponentialRampToValueAtTime(0.0008, t + 0.16); o3.start(t + 0.07); o3.stop(t + 0.18);
+      const rKey = g.radio && rl ? g.radio[rl - 1].key : '', isWren = String(rKey).indexOf('wren') >= 0; // Wren's handset gets a brighter double-dab squelch
+      const sn = ctx.createBufferSource(); sn.buffer = noiseBuf; const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = isWren ? 2250 : 1750; sf.Q.value = 1.1;
+      const sg = gainNode(isWren ? 0.115 : 0.09); sn.connect(sf); sf.connect(sg); sg.connect(master); sg.gain.setValueAtTime(isWren ? 0.11 : 0.09, t); sg.gain.exponentialRampToValueAtTime(0.0008, t + 0.085); sn.start(t); sn.stop(t + 0.1);
+      const o3 = ctx.createOscillator(); o3.type = 'triangle'; const g3 = gainNode(isWren ? 0.06 : 0.05); o3.connect(g3); g3.connect(master);
+      o3.frequency.setValueAtTime(isWren ? 1320 : 1180, t + 0.07); o3.frequency.setValueAtTime(isWren ? 1760 : 1480, t + 0.105); if (isWren) o3.frequency.setValueAtTime(1580, t + 0.145);
+      g3.gain.setValueAtTime(0.045, t + 0.07); g3.gain.exponentialRampToValueAtTime(0.0008, t + (isWren ? 0.2 : 0.16)); o3.start(t + 0.07); o3.stop(t + (isWren ? 0.22 : 0.18));
     }
     A._radLen = rl; A._radT = rT;
   };
@@ -105,6 +144,11 @@
         on2.frequency.setValueAtTime(f, ts); on2.frequency.exponentialRampToValueAtTime(f * 1.5, ts + 0.2);
         gg.gain.setValueAtTime(0.0008, t); gg.gain.setValueAtTime(0.105 - k * 0.008, ts); gg.gain.exponentialRampToValueAtTime(0.0008, ts + 0.26);
         on2.start(ts); on2.stop(ts + 0.3); notes.push(on2);
+        if (arg >= 3 && k >= 1) { // harmony layer: soft fifth/octave under the arpeggio once the streak heats up
+          const oh = ctx.createOscillator(), gh = ctx.createGain(); oh.connect(gh); gh.connect(master); oh.type = 'sine';
+          const fh = f * (k % 2 ? 0.5 : 1.5); oh.frequency.setValueAtTime(fh, ts); oh.frequency.exponentialRampToValueAtTime(fh * 1.25, ts + 0.24);
+          gh.gain.setValueAtTime(0.0008, t); gh.gain.setValueAtTime(0.042, ts); gh.gain.exponentialRampToValueAtTime(0.0008, ts + 0.28); oh.start(ts); oh.stop(ts + 0.32);
+        }
       }
       o.disconnect(); gn.disconnect();
       return notes;
