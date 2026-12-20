@@ -77,6 +77,7 @@
     UI.rrect(ctx, 52, 292, pw, 34, 17); ctx.fillStyle = 'rgba(8,13,38,0.78)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.45)'; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.beginPath(); ctx.arc(70, 309, 4.5, 0, 6.2832); ctx.fillStyle = C.teal; ctx.fill();
     UI.text(ctx, pillTxt, 82, 314, FONT(700, 13), C.cream, 'left');
+    UI.button(ctx, 'settings', 52 + pw + 12, 292, 136, 34, L('setBtn'), { fs: 11.5 });
     // call to action
     const breathe = 0.72 + 0.28 * Math.sin(t * 3.2);
     ctx.save(); ctx.globalAlpha = breathe;
@@ -500,15 +501,16 @@
     UI.text(ctx, UI.ellipsis(ctx, AP.D(c.name), iw - 36, FONT(700, 20)), ix + 18, iy + 64, FONT(700, 20), C.cream, 'left');
     UI.text(ctx, L('type.' + c.type), ix + 18, iy + 84, FONT(700, 10.5), C.teal, 'left');
     ctx.fillStyle = 'rgba(255,179,71,0.22)'; ctx.fillRect(ix + 16, iy + 94, iw - 32, 1);
-    const stats = [[L('pay'), U.comma(c.pay) + ' c'], [L('par'), U.fmtTimeT(c.par)], [L('cm.rival'), U.fmtTimeT(Math.round(AP.Mission.rivalTime(c, sel)))]];
+    const pbRec = p.pb && p.pb[c.id];
+    const stats = [[L('pay'), U.comma(c.pay) + ' c'], [L('par'), U.fmtTimeT(c.par)], [L('cm.rival'), U.fmtTimeT(Math.round(AP.Mission.rivalTime(c, sel)))], [L('pb.best'), pbRec ? U.fmtTimeT(Math.round(pbRec.time)) : '—']];
     stats.forEach((st, k) => {
-      const yy = iy + 118 + k * 24;
-      UI.text(ctx, st[0], ix + 18, yy, FONT(700, 10.5), C.teal, 'left'); UI.text(ctx, st[1], ix + iw - 18, yy + 1, FONT(700, 14), k === 2 ? '#c9b6ff' : C.cream, 'right');
+      const yy = iy + 116 + k * 21;
+      UI.text(ctx, st[0], ix + 18, yy, FONT(700, 10.2), C.teal, 'left'); UI.text(ctx, st[1], ix + iw - 18, yy + 1, FONT(700, 13.5), k === 2 ? '#c9b6ff' : k === 3 ? C.teal : C.cream, 'right');
     });
-    ctx.fillStyle = 'rgba(255,179,71,0.18)'; ctx.fillRect(ix + 16, iy + 178, iw - 32, 1);
-    UI.wrap(ctx, AP.D(c.desc), ix + 18, iy + 198, iw - 36, FONT(600, 11.2, 'b'), 'rgba(225,232,246,0.86)', 14.5, 4);
+    ctx.fillStyle = 'rgba(255,179,71,0.18)'; ctx.fillRect(ix + 16, iy + 194, iw - 32, 1);
+    UI.wrap(ctx, AP.D(c.desc), ix + 18, iy + 210, iw - 36, FONT(600, 10.8, 'b'), 'rgba(225,232,246,0.86)', 13.8, 4);
     // aurora forecast block
-    const fc = campaignForecast(c, sel), fy0 = iy + 290;
+    const fc = campaignForecast(c, sel), fy0 = iy + 288;
     UI.rrect(ctx, ix + 14, fy0, iw - 28, 88, 9); ctx.fillStyle = 'rgba(8,14,36,0.8)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.stroke();
     UI.text(ctx, L('cm.forecast'), ix + 26, fy0 + 19, FONT(700, 10), C.teal, 'left');
     for (let k = 0; k < 5; k++) { UI.rrect(ctx, ix + 26 + k * 30, fy0 + 28, 24, 7, 3); ctx.fillStyle = k < fc.lvl ? fc.col : 'rgba(255,255,255,0.10)'; ctx.fill(); }
@@ -524,14 +526,51 @@
       UI.wrap(ctx, AP.D(ltC.from) + ' → ' + AP.D(ltC.to), ix + 46, iy + 408, iw - 62, FONT(600, 9.4, 'b'), 'rgba(190,202,228,0.82)', 11.5, 2);
     }
     // cleared stamp
-    if (dn) UI.text(ctx, '★★★ ' + L('cm.done'), ix + iw / 2, iy + 474, FONT(700, 14), C.teal, 'center');
-    else if (!ok) UI.text(ctx, L('cm.locked'), ix + iw / 2, iy + 474, FONT(700, 11.5), C.red, 'center');
-    else UI.text(ctx, L('cm.enterHint'), ix + iw / 2, iy + 474, FONT(600, 11.5), C.dim, 'center');
+    if (dn) UI.text(ctx, '★★★ ' + L('cm.done'), ix + iw / 2, iy + 478, FONT(700, 14), C.teal, 'center');
+    else if (!ok) UI.text(ctx, L('cm.locked'), ix + iw / 2, iy + 478, FONT(700, 11.5), C.red, 'center');
+    else UI.text(ctx, L('cm.enterHint'), ix + iw / 2, iy + 478, FONT(600, 11.5), C.dim, 'center');
     // --- bottom bar ---
     UI.button(ctx, 'back', 76, 614, 210, 44, L('cm.back'), { fs: 13 });
     UI.button(ctx, 'fly', 298, 614, 232, 44, L('fly'), { kind: 'primary', fs: 14.5, disabled: !ok });
     UI.text(ctx, L('cm.keys'), 550, 641, FONT(600, 11), C.dim, 'left');
     UI.button(ctx, 'letters', 972, 614, 220, 44, L('lettersBtn') + ' (' + doneN + '/' + n + ')', { fs: 12 });
+  };
+
+  // ---------------- SETTINGS & ACCESSIBILITY (O key / title button) ----------------
+  S.drawSettings = function (ctx, g) {
+    const p = g.profile, st = AP.Mission.ensureSettings(p);
+    ctx.fillStyle = 'rgba(4,7,20,0.80)'; ctx.fillRect(0, 0, 1280, 720);
+    UI.panel(ctx, 210, 56, 860, 608, { r: 16, tick: true, lw: 1.5 });
+    UI.emblem(ctx, 244, 96, 17);
+    UI.text(ctx, L('set.title'), 270, 104, FONT(700, 25), C.amber, 'left');
+    UI.text(ctx, L('set.sub'), 1036, 100, FONT(600, 11.5), C.dim, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(234, 124, 812, 1);
+    const rows = [
+      { label: L('set.difficulty'), sub: L('diffDesc.' + st.difficulty), val: L('diff.' + st.difficulty), col: st.difficulty === 'storm' ? C.amberHi : st.difficulty === 'calm' ? C.teal : C.cream, btn: L('set.change'), id: 'set:difficulty' },
+      { label: L('set.hudScale'), sub: L('set.hudSub'), val: Math.round((st.hudScale || 1) * 100) + '%', col: C.cream, btn: L('set.change'), id: 'set:hud' },
+      { label: L('set.reduceFlash'), sub: L('set.flashSub'), val: st.reduceFlash ? L('set.on') : L('set.off'), col: st.reduceFlash ? C.teal : C.dim, btn: L('set.toggle'), id: 'set:flash' },
+      { label: L('set.cb'), sub: L('set.cbSub'), val: st.colorblind ? L('set.on') : L('set.off'), col: st.colorblind ? C.teal : C.dim, btn: L('set.toggle'), id: 'set:cb' },
+      { label: L('set.invert'), sub: L('set.invertSub'), val: st.invertPitch ? L('set.on') : L('set.off'), col: st.invertPitch ? C.teal : C.dim, btn: L('set.toggle'), id: 'set:invert' },
+      { label: L('set.mute'), sub: L('set.muteSub'), val: (p.sound === false || !AP.Audio.on) ? L('set.muted') : L('set.on'), col: (p.sound === false || !AP.Audio.on) ? C.red : C.teal, btn: L('set.toggle'), id: 'set:mute' }
+    ];
+    rows.forEach((r, i) => {
+      const y = 138 + i * 62;
+      UI.panel(ctx, 234, y, 812, 54, { r: 9, stroke: i === 0 ? 'rgba(255,179,71,0.4)' : 'rgba(255,255,255,0.10)', top: 'rgba(13,20,52,0.82)', bot: 'rgba(8,12,34,0.9)' });
+      UI.text(ctx, r.label, 254, y + 23, FONT(700, 15), C.cream, 'left');
+      UI.text(ctx, r.sub, 254, y + 40, FONT(600, 10.4, 'b'), 'rgba(190,202,228,0.8)', 'left');
+      UI.text(ctx, r.val, 842, y + 33, FONT(700, 15.5), r.col, 'center');
+      UI.button(ctx, r.id, 912, y + 10, 118, 34, r.btn, { fs: 11.5 });
+    });
+    UI.panel(ctx, 234, 512, 812, 54, { r: 9, stroke: 'rgba(255,179,71,0.25)', top: 'rgba(13,20,52,0.82)', bot: 'rgba(8,12,34,0.9)' });
+    UI.text(ctx, L('set.volume'), 254, 535, FONT(700, 14.5), C.cream, 'left');
+    UI.text(ctx, L('set.volSub'), 254, 552, FONT(600, 10.4, 'b'), 'rgba(190,202,228,0.8)', 'left');
+    UI.bar(ctx, 596, 540, 240, 10, st.volume || 0, C.amber);
+    UI.button(ctx, 'set:vol-', 850, 522, 38, 34, '−', { fs: 18 });
+    UI.button(ctx, 'set:vol+', 894, 522, 38, 34, '+', { fs: 18 });
+    UI.text(ctx, Math.round((st.volume || 0) * 100) + '%', 1024, 546, FONT(700, 18), C.amberHi, 'center');
+    UI.text(ctx, L('set.saved'), 640, 588, FONT(600, 11), C.dim, 'center');
+    UI.button(ctx, 'back', 234, 600, 300, 44, L('set.back'), { fs: 13.5 });
+    UI.text(ctx, L('set.keys'), 556, 627, FONT(600, 11), C.dim, 'left');
   };
 
   // ---------------- PAUSE ----------------
@@ -661,7 +700,8 @@
     // ---- col 1: route map + altitude/speed graph ----
     UI.panel(ctx, 24, 72, 432, 306, { r: 11 });
     UI.text(ctx, L('db.route'), 42, 96, FONT(700, 13), C.amber, 'left');
-    UI.text(ctx, r.cleanGates ? L('db.cleanFlight') : L('hg.selected'), 438, 96, FONT(700, 10.5), r.cleanGates ? C.teal : C.dim, 'right');
+    const pbTxt = r.pb && r.pb.delta !== undefined ? '  ·  PB ' + (r.pb.delta <= 0 ? '−' : '+') + Math.abs(r.pb.delta).toFixed(1) + 's' : '';
+    UI.text(ctx, (r.cleanGates ? L('db.cleanFlight') : L('hg.selected')) + pbTxt, 438, 96, FONT(700, 10.5), pbTxt && r.pb.delta <= 0 ? C.teal : r.cleanGates ? C.teal : C.dim, 'right');
     drawRouteMap(ctx, r, 40, 106, 400, 234);
     // map legend
     const ly = 362;

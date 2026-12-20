@@ -15,6 +15,8 @@
   const FILL = U.vnorm([-0.25, 0.35, 0.9]);                    // soft viewer-side fill/rim for south-facing island slopes
   const FOG_BASE = [0.055, 0.145, 0.23], FOG_STORM = [0.04, 0.055, 0.10];
   const Q = { solid: [], add: [] };
+  const SHALLOW_BUF = new Float32Array(24); // reused every frame for the sea uniform (no per-frame allocation)
+  const CC_SCRATCH = [];                    // reused cloud sort records for collectSprites
 
   // ---------------- Camera ----------------
   AP.Camera = {
@@ -440,7 +442,8 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       stormAz = [cdx / cl, cdz / cl]; stormAmt = U.clamp(storm.intensity * 0.95, 0, 1);
     }
     if (W.precip === 'rain' && W.amount) inside = Math.max(inside, 0.45 * W.amount);
-    const flash = storm ? storm.intensity * (Math.pow(Math.max(0, Math.sin(t * 0.8 + 2.1)), 60) * 0.75 + Math.pow(Math.max(0, Math.sin(t * 1.9 + 0.6)), 130)) : 0;
+    let flash = storm ? storm.intensity * (Math.pow(Math.max(0, Math.sin(t * 0.8 + 2.1)), 60) * 0.75 + Math.pow(Math.max(0, Math.sin(t * 1.9 + 0.6)), 130)) : 0;
+    if (scene.flashScale !== undefined) flash *= scene.flashScale; // accessibility: reduced flashing
     let inCloud = 0;
     if (pl) for (let i = 0; i < cloudClusters.length; i++) {
       const c = cloudClusters[i]; if (Math.hypot(c.x - pl.x, c.z - pl.z) < c.r * 0.7 && Math.abs(pl.y - c.y) < 85) inCloud = Math.max(inCloud, 0.75);
@@ -483,7 +486,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     gl.uniformMatrix4fv(seaP.u.uVP, false, cam.vp); gl.uniform3fv(seaP.u.uCam, cam.eye);
     gl.uniform3fv(seaP.u.uMoonDir, MOON); gl.uniform3fv(seaP.u.uMoonCol, moonCol); gl.uniform3fv(seaP.u.uFogCol, fogCol);
     gl.uniform1f(seaP.u.uFog, fogD); gl.uniform1f(seaP.u.uTime, t); gl.uniform1f(seaP.u.uStorm, U.sat(inside * 0.8 + inCloud * 0.4)); gl.uniform1f(seaP.u.uAur, aurVis);
-    const shFlat = new Float32Array(24); D.SHALLOW.forEach((s, i) => { shFlat[i * 3] = s[0]; shFlat[i * 3 + 1] = s[1]; shFlat[i * 3 + 2] = s[2]; });
+    const shFlat = SHALLOW_BUF; for (let i = 0; i < D.SHALLOW.length; i++) { const s = D.SHALLOW[i]; shFlat[i * 3] = s[0]; shFlat[i * 3 + 1] = s[1]; shFlat[i * 3 + 2] = s[2]; }
     gl.uniform3fv(seaP.u.uShallow, shFlat);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
@@ -517,10 +520,10 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       const yaw = Math.atan2(r.nx, r.nz), base = M.transRotY(r.x, r.y, r.z, yaw);
       if (r.active) {
         const pulse = 1 + 0.02 * Math.sin(t * 3.2);
-        drawLit(Q.rings.teal, M.mul(base, M.scale(pulse, pulse, pulse)), [0.34, 1.0, 0.88]);
+        drawLit(Q.rings.teal, M.mul(base, M.scale(pulse, pulse, pulse)), scene.cb ? [0.42, 0.68, 1.0] : [0.34, 1.0, 0.88]);
         tealDone = true;
       } else if (!amberDone) {
-        drawLit(Q.rings.amber, M.mul(base, M.scale(0.72, 0.72, 0.72)), [1.0, 0.62, 0.26]);
+        drawLit(Q.rings.amber, M.mul(base, M.scale(0.72, 0.72, 0.72)), scene.cb ? [1.0, 0.86, 0.22] : [1.0, 0.62, 0.26]);
         amberDone = true;
       }
     });
@@ -538,13 +541,21 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       R.drawPlane(scene, pl, P, env);
       gl.uniform3fv(lit.u.uWarmCol, warmCol);
     }
-    // rival ghost racer VESPER: same airframe in a violet/ruby spectral livery (never drawn from inside the cockpit)
+    // rival ghost racer VESPER (violet) and the personal-best ghost (teal): never drawn from inside the cockpit
     if (scene.rival && scene.viewMode !== 'cockpit') {
       const gh = scene.rival;
       const gpl = { x: gh.x, y: gh.y, z: gh.z, yaw: gh.yaw, pitch: gh.pitch || 0.02, roll: 0, throttle: 0.62, rpm: 0.72, propAngle: t * 24,
         gear: 0, flaps: 0, gearDown: false, rollIn: 0, pitchIn: 0, yawIn: 0, landingLight: false, crashed: false, trails: null };
       gl.uniform3f(lit.u.uWarmCol, 0.44, 0.24, 0.88);
       R.drawPlane(scene, gpl, P, env, [0.66, 0.42, 1.24]);
+      gl.uniform3fv(lit.u.uWarmCol, warmCol);
+    }
+    if (scene.pbGhost && scene.viewMode !== 'cockpit') {
+      const gh = scene.pbGhost;
+      const gpl = { x: gh.x, y: gh.y, z: gh.z, yaw: gh.yaw, pitch: 0.02, roll: 0, throttle: 0.62, rpm: 0.72, propAngle: t * 24,
+        gear: 0, flaps: 0, gearDown: false, rollIn: 0, pitchIn: 0, yawIn: 0, landingLight: false, crashed: false, trails: null };
+      gl.uniform3f(lit.u.uWarmCol, 0.18, 0.58, 0.56);
+      R.drawPlane(scene, gpl, P, env, [0.42, 1.06, 0.98]);
       gl.uniform3fv(lit.u.uWarmCol, warmCol);
     }
     }
@@ -565,6 +576,13 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(M.mul(M.transRotY(l.x, l.lanternY, l.z, ang), M.rotX(tilt)), I4));
       gl.drawArrays(gl.TRIANGLES, 0, Q.search.count);
     });
+    // harbour searchlight mast at Kestrel town: sweeps the skyline above the approach for the landing view
+    if (!AP.DBG || AP.DBG.indexOf('b') < 0) {
+      const hy = AP.Terrain.groundAt(2710, -2090) + 34, hang = t * 0.42 + 1.14, htilt = 0.86 + 0.08 * Math.sin(t * 0.27 + 2);
+      bindAdd(Q.search);
+      gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(M.mul(M.transRotY(2710, hy, -2090, hang), M.rotX(htilt)), I4));
+      gl.drawArrays(gl.TRIANGLES, 0, Q.search.count);
+    }
     if (pl && pl.landingLight && scene.viewMode !== 'orbit' && !scene.noCone) {
       bindAdd(Q.cone); gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(pl._M, M.trans(0, -0.82, -3.7))); gl.drawArrays(gl.TRIANGLES, 0, Q.cone.count);
     }
@@ -661,7 +679,9 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const sp = (k, x, y, z, s, r, g, b, a, rot) => R.sprite(k, x, y, z, s, r, g, b, a, rot);
     const eye = cam.eye, envCam = cam;
     // ---- fair-weather clouds (far → near for clean alpha layering) ----
-    const cc = cloudClusters.map(c => ({ c, d: (c.x - eye[0]) * (c.x - eye[0]) + (c.z - eye[2]) * (c.z - eye[2]) + (c.y - eye[1]) * (c.y - eye[1]) })).sort((a, b) => b.d - a.d);
+    if (CC_SCRATCH.length !== cloudClusters.length) { CC_SCRATCH.length = 0; for (let i = 0; i < cloudClusters.length; i++) CC_SCRATCH.push({ c: null, d: 0 }); }
+    for (let i = 0; i < cloudClusters.length; i++) { const c = cloudClusters[i], o = CC_SCRATCH[i]; o.c = c; o.d = (c.x - eye[0]) * (c.x - eye[0]) + (c.z - eye[2]) * (c.z - eye[2]) + (c.y - eye[1]) * (c.y - eye[1]); }
+    const cc = CC_SCRATCH.sort((a, b) => b.d - a.d);
     cc.forEach(o => {
       const c = o.c, drift = t * 1.6;
       if (Math.sqrt(o.d) < c.r * 1.85 + 60) return; // never let a near-camera puff fill the lens or clip the near plane
@@ -698,6 +718,16 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       if (white) sp('glow', bc.x, bc.y, bc.z, 9, 0.92, 0.97, 1.0, 0.55 + 0.4 * k, 0);
       else sp('glow', bc.x, bc.y, bc.z, 9, 0.25, 1.0, 0.55, 0.55 + 0.4 * k, 0);
     });
+    // ---- personal-best ghost: compact teal ribbon trail ----
+    if (scene.pbGhost) {
+      const gh = scene.pbGhost, fx = Math.sin(gh.yaw), fz = -Math.cos(gh.yaw), rx3 = Math.cos(gh.yaw), rz3 = Math.sin(gh.yaw);
+      for (let k = 0; k < 14; k++) {
+        const d = 4 + k * 2.5, wob = Math.sin(t * 1.7 + k * 0.5) * (0.35 + k * 0.1);
+        const gx = gh.x - fx * d + rx3 * wob, gz = gh.z - fz * d + rz3 * wob, gy = gh.y + 0.15 - k * 0.05 + Math.sin(t * 1.3 + k * 0.4) * 0.2;
+        sp('glow', gx, gy, gz, 2.2 + k * 0.12, 0.22, 0.92, 0.84, 0.34 * (1 - k / 16), 0);
+      }
+      sp('soft', gh.x, gh.y + 0.2, gh.z, 7.0, 0.25, 0.75, 0.7, 0.07, 0);
+    }
     // ---- rival ghost VESPER: violet spectral ribbon trail + soft aura ----
     if (scene.rival) {
       const gh = scene.rival, fx = Math.sin(gh.yaw), fz = -Math.cos(gh.yaw), rx2 = Math.cos(gh.yaw), rz2 = Math.sin(gh.yaw);
@@ -824,23 +854,23 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         const pulse = 0.5 + 0.5 * Math.sin(t * 3.4), yaw = Math.atan2(r.nx, r.nz);
         const ax = Math.cos(yaw), az = -Math.sin(yaw); // world direction of the torus local X axis (ring plane)
         // faint inner disc tint: reads as an energy field you can fly through
-        sp('glow', r.x, r.y, r.z, r.r * 0.88, 0.22, 0.95, 0.82, 0.055 + 0.03 * pulse, 0);
-        sp('glow', r.x, r.y, r.z, r.r * 0.40, 0.34, 1.0, 0.88, 0.05 + 0.025 * pulse, 0);
+        sp('glow', r.x, r.y, r.z, r.r * 0.88, scene.cb ? 0.40 : 0.22, scene.cb ? 0.68 : 0.95, scene.cb ? 1.0 : 0.82, 0.055 + 0.03 * pulse, 0);
+        sp('glow', r.x, r.y, r.z, r.r * 0.40, scene.cb ? 0.55 : 0.34, scene.cb ? 0.80 : 1.0, scene.cb ? 1.0 : 0.88, 0.05 + 0.025 * pulse, 0);
         // soft outer glow beads along the rim (overlapping halos merge into a continuous aura)
         for (let i = 0; i < 24; i++) {
           const a = i / 24 * 6.283 + t * 0.18, cx = Math.cos(a) * r.r, cy = Math.sin(a) * r.r;
-          sp('glow', r.x + ax * cx, r.y + cy, r.z + az * cx, 9.0 + 1.8 * pulse, 0.28, 1.0, 0.84, 0.20 + 0.10 * pulse, 0);
+          sp('glow', r.x + ax * cx, r.y + cy, r.z + az * cx, 9.0 + 1.8 * pulse, scene.cb ? 0.45 : 0.28, scene.cb ? 0.72 : 1.0, scene.cb ? 1.0 : 0.84, 0.20 + 0.10 * pulse, 0);
         }
         // brighter beads orbiting the tube so the core line sparkles and feels alive
         for (let i = 0; i < 12; i++) {
           const a = i / 12 * 6.283 - t * 0.4, cx = Math.cos(a) * r.r, cy = Math.sin(a) * r.r;
-          sp('glow', r.x + ax * cx, r.y + cy, r.z + az * cx, 3.0 + 0.8 * pulse, 0.66, 1.0, 0.92, 0.5 + 0.28 * pulse, 0);
+          sp('glow', r.x + ax * cx, r.y + cy, r.z + az * cx, 3.0 + 0.8 * pulse, scene.cb ? 0.74 : 0.66, scene.cb ? 0.86 : 1.0, 1.0, 0.5 + 0.28 * pulse, 0);
         }
         // floating mail-route beacons leading from the aircraft up to the gate mouth
         if (pl && Math.hypot(r.x - pl.x, r.z - pl.z) < 650) {
           for (let i = 0; i < 6; i++) {
             const k = (i + 1) / 7, bx = U.lerp(pl.x, r.x, k), by = U.lerp(pl.y + 1.0, r.y, k) + Math.sin(k * 3.1416) * 1.6, bz = U.lerp(pl.z, r.z, k);
-            sp('glow', bx, by, bz, 1.35 + 0.35 * Math.sin(t * 3.2 - i * 0.9), 0.45, 1.0, 0.88, 0.5 + 0.3 * Math.sin(t * 3.4 - i * 0.8), 0);
+            sp('glow', bx, by, bz, 1.35 + 0.35 * Math.sin(t * 3.2 - i * 0.9), scene.cb ? 0.55 : 0.45, scene.cb ? 0.80 : 1.0, 1.0, 0.5 + 0.3 * Math.sin(t * 3.4 - i * 0.8), 0);
           }
         }
       }

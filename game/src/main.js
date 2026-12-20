@@ -27,7 +27,7 @@
     const params = new URLSearchParams(window.location.search);
     const langParam = params.get('lang');
     G.shot = params.get('shot');
-    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map', 'school', 'letters'].indexOf(G.shot) < 0) G.shot = null;
+    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map', 'school', 'letters', 'settings'].indexOf(G.shot) < 0) G.shot = null;
     G.noSave = !!G.shot;
     AP.DBG = params.get('dbg') || '';
     resize();
@@ -42,6 +42,9 @@
     AP.Renderer.init(gfx);
     // ---- profile & language ----
     G.profile = G.shot ? AP.Mission.newProfile() : AP.Mission.loadProfile();
+  AP.Mission.ensureSettings(G.profile);
+  if (G.profile.sound === false) AP.Audio.on = false;
+  AP.Audio.setVolume(G.profile.settings.volume);
     G.lang = langParam === 'zh' ? 'zh' : langParam === 'en' ? 'en' : (G.shot ? 'en' : (G.profile.lang || 'en'));
     AP.lang = G.lang;
     G.audio = AP.Audio;
@@ -112,6 +115,20 @@
     else if (id === 'free') { AP.Audio.blip('ok'); AP.Mission.startFree(G); }
     else if (id.indexOf('lesson:') === 0) { AP.Audio.blip('ok'); AP.Mission.startLesson(G, id.slice(7)); }
     else if (id.indexOf('lessonsel:') === 0) { G.profile.schoolSel = parseInt(id.slice(10), 10); AP.Audio.blip('click'); }
+    else if (id === 'settings') { G.state = 'settings'; AP.Audio.blip('click'); }
+    else if (id.indexOf('set:') === 0) {
+      const s = G.profile.settings, k = id.slice(4), keys = ['calm', 'standard', 'storm'], scales = D.HUD_SCALES;
+      if (k === 'difficulty') s.difficulty = keys[(keys.indexOf(s.difficulty) + 1) % keys.length];
+      else if (k === 'hud') { const i = scales.indexOf(s.hudScale); s.hudScale = scales[(Math.max(0, i) + 1) % scales.length]; }
+      else if (k === 'flash') s.reduceFlash = !s.reduceFlash;
+      else if (k === 'cb') s.colorblind = !s.colorblind;
+      else if (k === 'invert') s.invertPitch = !s.invertPitch;
+      else if (k === 'mute') { toggleSound(); }
+      else if (k === 'vol-') { s.volume = Math.round(U.clamp(s.volume - 0.1, 0, 1) * 10) / 10; AP.Audio.setVolume(s.volume); }
+      else if (k === 'vol+') { s.volume = Math.round(U.clamp(s.volume + 0.1, 0, 1) * 10) / 10; AP.Audio.setVolume(s.volume); }
+      if (!G.noSave) AP.Mission.saveProfile(G.profile);
+      AP.Audio.blip('click');
+    }
     else if (id === 'back') { gotoTitle(); AP.Audio.blip('click'); }
     else if (id.indexOf('buy:') === 0) buyUpgrade(id.slice(4));
     else if (id === 'fuel-') adjustFuel(-10);
@@ -139,6 +156,11 @@
     AP.Audio.onKey();
     if (code === 'KeyL') { toggleLang(); return; }
     if (code === 'KeyN') { toggleSound(); return; }
+    if (code === 'KeyO') {
+      if (G.state === 'settings') gotoTitle();
+      else if (['title', 'map', 'school', 'letters', 'hangar', 'feats'].indexOf(G.state) >= 0) { G.state = 'settings'; AP.Audio.blip('click'); }
+      return;
+    }
     if (code === 'Escape') { onEscape(); return; }
     switch (G.state) {
       case 'title':
@@ -203,7 +225,7 @@
   function onEscape() {
     if (G.state === 'flight') { G.state = 'paused'; }
     else if (G.state === 'paused') { G.state = 'flight'; }
-    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'school' || G.state === 'letters' || G.state === 'debrief') gotoTitle();
+    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'school' || G.state === 'letters' || G.state === 'settings' || G.state === 'debrief') gotoTitle();
   }
   function bindInput() {
     window.addEventListener('keydown', e => {
@@ -257,7 +279,11 @@
     if (assist) { c.throttle = 1; c.pitch = 1; }
     c.brake = !!K.KeyB;
   };
-  function readCtl() { AP.applyControls(G.ctl, K, G.flight); }
+  function readCtl() {
+    AP.applyControls(G.ctl, K, G.flight);
+    // accessibility: optional inverted pitch once airborne (ground takeoff roll keeps Up/W = rotate & throttle)
+    if (G.profile.settings && G.profile.settings.invertPitch && G.flight && !G.flight.onGround) G.ctl.pitch = -G.ctl.pitch;
+  }
 
   // ---------------- Cameras ----------------
   function camTitle() {
@@ -316,7 +342,7 @@
   }
   function updateCamera(dt) {
     const st = G.state;
-    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters') G.cam = camTitle();
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings') G.cam = camTitle();
     else if (st === 'debrief') G.cam = camDebriefBg();
     else if (st === 'paused') { if (!G.cam) G.cam = camChase(G.flight, 0); }
     else {
@@ -343,10 +369,11 @@
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
     if (st === 'debrief') scene.surge = 0.92;
-    else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters') scene.surge = G.mission ? 1.0 : 0.5;
+    else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings') scene.surge = G.mission ? 1.0 : 0.5;
     else if (G.mission) { scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl; scene.dawn = G.contract && G.contract.dawn ? 1 : 0; }
+    if (G.profile && G.profile.settings) { if (G.profile.settings.reduceFlash) scene.flashScale = 0.3; if (G.profile.settings.colorblind) scene.cb = true; }
     if (st === 'debrief' || !f) return scene;
-    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters') {
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings') {
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
       scene.plane = planeVisual(f, 0.5 + 0.08 * Math.sin(G.time * 0.8), true);
       scene.plane.trails = null;
@@ -377,7 +404,14 @@
     if (M_.emg) {
       if (M_.emg.type === 'sputter') scene.emg = { type: 'sputter', level: 1 };
       else if (M_.emg.type === 'birds') scene.flock = { x: M_.emg.x, y: M_.emg.y, z: M_.emg.z, dx: M_.emg.vx, dz: M_.emg.vz };
-      else if (M_.emg.type === 'whiteout') scene.whiteout = M_.emg.lvl || 0;
+      else if (M_.emg.type === 'whiteout') scene.whiteout = (M_.emg.lvl || 0) * (G.profile.settings && G.profile.settings.reduceFlash ? 0.45 : 1);
+    }
+    // personal-best ghost: replay the stored teal path for this contract at its record pace
+    const pbRec = G.profile && G.profile.pb && G.contract ? G.profile.pb[G.contract.id] : null;
+    if (pbRec && pbRec.samples && pbRec.samples.length > 1 && st === 'flight' && !M_.staged && M_.time <= pbRec.time + 2) {
+      const sm = pbRec.samples, tt = M_.time; let i = 1; while (i < sm.length - 1 && sm[i][0] < tt) i++;
+      const a = sm[i - 1], b = sm[i], k = U.clamp((tt - a[0]) / Math.max(0.01, b[0] - a[0]), 0, 1);
+      scene.pbGhost = { x: U.lerp(a[1], b[1], k), y: U.lerp(a[2], b[2], k) / 3.28084, z: U.lerp(a[3], b[3], k), yaw: Math.atan2(b[1] - a[1], -(b[3] - a[3])) };
     }
     return scene;
   }
@@ -394,6 +428,8 @@
     } else if (kind === 'map') {
       // bonus preview (?shot=map): campaign chart with a partly completed profile
       AP.Mission.stageTitle(G); G.state = 'map'; G.profile.unlocked = 11; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision']; G.profile.selected = 5; G.profile.money = 1240; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper'];
+    } else if (kind === 'settings') {
+      AP.Mission.stageTitle(G); G.state = 'settings';
     } else if (kind === 'school') {
       AP.Mission.stageTitle(G); G.state = 'school'; G.profile.lessons = ['takeoff', 'gates']; G.profile.schoolSel = 1; G.profile.money = 1240;
     } else if (kind === 'letters') {
@@ -468,7 +504,13 @@
     else if (st === 'map') AP.Screens.drawCampaign(ctx, G);
     else if (st === 'school') AP.Screens.drawSchool(ctx, G);
     else if (st === 'letters') AP.Screens.drawLetters(ctx, G, false);
-    else if (st === 'flight' || st === 'paused') { AP.HUD.draw(ctx, G); if (st === 'paused') AP.Screens.drawPause(ctx, G); }
+    else if (st === 'settings') AP.Screens.drawSettings(ctx, G);
+    else if (st === 'flight' || st === 'paused') {
+      const hs = G.profile && G.profile.settings ? (G.profile.settings.hudScale || 1) : 1;
+      if (hs !== 1) { ctx.save(); ctx.translate(640 * (1 - hs), 360 * (1 - hs)); ctx.scale(hs, hs); AP.HUD.draw(ctx, G); ctx.restore(); }
+      else AP.HUD.draw(ctx, G);
+      if (st === 'paused') AP.Screens.drawPause(ctx, G);
+    }
     else if (st === 'debrief') AP.Screens.drawDebrief(ctx, G);
     const reg = st === 'flight' ? null : AP.UI.press(AP.UI.hx, AP.UI.hy);
     const cur = reg && !reg.disabled ? 'pointer' : st === 'flight' ? (G.drag ? 'grabbing' : 'crosshair') : 'default';

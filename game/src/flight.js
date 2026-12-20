@@ -181,12 +181,12 @@
     if (over && !env.free) state.damage = Math.min(100, state.damage + 0.35 * dt);
 
     // ---- wing icing: builds inside the storm front, sheds below 110 m AGL (faster with de-ice boots) ----
-    const prevIce = state.ice;
+    const prevIce = state.ice, iceMul = env.iceMul === undefined ? 1 : env.iceMul; // difficulty scales ice build-up
     if (agl < 110) {
       // warm air below the cloud deck: ice always sheds here, faster with de-ice boots
       state.ice -= (0.075 + (state.deice ? 0.09 : 0)) * dt;
     } else {
-      if (inside > 0.06) state.ice += inside * (state.deice ? 0.015 : 0.034) * dt;
+      if (inside > 0.06) state.ice += inside * (state.deice ? 0.015 : 0.034) * iceMul * dt;
       else state.ice -= (state.deice ? 0.012 : 0.003) * dt;
       if (state.deice && agl < 260) state.ice -= 0.03 * dt;
     }

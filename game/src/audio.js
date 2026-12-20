@@ -4,7 +4,7 @@
 // Exports: AP.Audio — start(), toggle(), update(game), blip(kind), onKey(). Mute with N.
 'use strict';
 (function (AP) {
-  const A = { ctx: null, on: true, ready: false };
+  const A = { ctx: null, on: true, ready: false, vol: 1 };
   let ctx, master, eng = [], engGain, engFilter, windGain, windFilter, padGain, horn, hornGain, alertGain, alertOsc, noiseBuf;
 
   function gainNode(v) { const g = ctx.createGain(); g.gain.value = v; return g; }
@@ -16,7 +16,7 @@
     if (!AC) return;
     try { ctx = new AC(); } catch (e) { return; }
     A.ctx = ctx;
-    master = gainNode(A.on ? 0.55 : 0); master.connect(ctx.destination);
+    master = gainNode(A.on ? 0.55 * A.vol : 0); master.connect(ctx.destination);
     // white-noise buffer shared by wind & impact effects
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -38,14 +38,15 @@
     alertGain = gainNode(0); alertOsc = osc('sine', 880, alertGain, 0.5); alertGain.connect(master);
     A.ready = true;
   };
-  A.toggle = function () { A.on = !A.on; if (master) master.gain.value = A.on ? 0.55 : 0; return A.on; };
+  A.toggle = function () { A.on = !A.on; if (master) master.gain.value = A.on ? 0.55 * A.vol : 0; return A.on; };
+  A.setVolume = function (v) { A.vol = Math.max(0, Math.min(1, Number(v) || 0)); if (master) master.gain.value = A.on ? 0.55 * A.vol : 0; return A.vol; };
 
   // Called every frame with the game object.
   A.update = function (g) {
     if (!ctx || !A.ready) return;
     const f = g.flight, state = g.state;
     let thr = 0, spd = 0, stall = 0, shake = 0;
-    if (f && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters') {
+    if (f && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters' && state !== 'settings') {
       thr = f.throttle; spd = f.speed; stall = (f.stall && !f.crashed) ? 1 : 0; shake = f.shake;
       if (f.crashed || g.state === 'debrief') { thr = 0; spd = 0; stall = 0; if (g.state === 'debrief') thr = 0.06; }
       if (g.state === 'paused') { stall = 0; }
@@ -78,7 +79,7 @@
     A._wasLanded = landedNow;
     // radio static blip whenever a new message lands in the co-pilot log
     const rl = g.radio ? g.radio.length : 0, rT = rl ? g.radio[rl - 1].t : -1;
-    if (rl > 0 && (rl !== A._radLen || rT !== A._radT) && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters') {
+    if (rl > 0 && (rl !== A._radLen || rT !== A._radT) && state !== 'title' && state !== 'hangar' && state !== 'feats' && state !== 'map' && state !== 'school' && state !== 'letters' && state !== 'settings') {
       const sn = ctx.createBufferSource(); sn.buffer = noiseBuf; const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1750; sf.Q.value = 1.1;
       const sg = gainNode(0.09); sn.connect(sf); sf.connect(sg); sg.connect(master); sg.gain.setValueAtTime(0.09, t); sg.gain.exponentialRampToValueAtTime(0.0008, t + 0.085); sn.start(t); sn.stop(t + 0.1);
       const o3 = ctx.createOscillator(); o3.type = 'triangle'; const g3 = gainNode(0.05); o3.connect(g3); g3.connect(master);

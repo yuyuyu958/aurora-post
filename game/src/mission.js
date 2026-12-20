@@ -15,9 +15,17 @@
     return {
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0,
       upgrades: { tanks: false, deice: false, engine: false, gear: false, lamps: false },
+      settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {},
       feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '' }, lang: 'en', sound: true
     };
   };
+  MS.ensureSettings = function (p) {
+    if (!p.settings) p.settings = Object.assign({}, D.SETTINGS_DEFAULT);
+    else { const d = D.SETTINGS_DEFAULT; for (const k in d) if (p.settings[k] === undefined) p.settings[k] = d[k]; }
+    if (!p.pb) p.pb = {};
+    return p.settings;
+  };
+  MS.diff = function (G) { return D.DIFFICULTY[(G.profile.settings && G.profile.settings.difficulty) || 'standard'] || D.DIFFICULTY.standard; };
   MS.loadProfile = function () {
     try {
       const raw = window.localStorage.getItem(SAVE_KEY);
@@ -27,6 +35,7 @@
         if (!Array.isArray(d.lessons)) d.lessons = [];
         if (!Array.isArray(d.feats)) d.feats = [];
         if (!Array.isArray(d.done)) d.done = [];
+        MS.ensureSettings(d);
         return d;
       }
     } catch (e) { /* storage unavailable: fresh career */ }
@@ -218,10 +227,11 @@
       rival: null, rivalOverride: null, rivalMid: false, emgOn: !!opts.events, emg: null, emgPlan: [], banner: null
     };
     G.mission = M; G.flight.landingLight = true; G.lesson = null; G.freeFlight = false;
+    M.diff = MS.diff(G);
     M.rival = buildRival(c, idx, route); M.rival.pos = rivalPosAt(M.rival, 0);
     if (M.emgOn) {
       const er = U.rng(9100 + idx * 131), order = ['sputter', 'birds', 'whiteout'], rot = idx % 3;
-      [0.30, 0.52, 0.74].forEach((k, i) => M.emgPlan.push({ t: Math.round(c.par * (k + (er() - 0.5) * 0.05)), type: order[(i + rot) % 3], done: false }));
+      (M.diff.list || [0.30, 0.52, 0.74]).forEach((k, i) => M.emgPlan.push({ t: Math.round(c.par * (k + (er() - 0.5) * 0.05)), type: order[(i + rot) % 3], done: false }));
       M.emgPlan.sort((a, b) => a.t - b.t);
     }
     G.radio = [];
@@ -303,7 +313,7 @@
     const def = D.LESSONS.filter(l => l.id === id)[0] || D.LESSONS[0];
     MS.startSortie(G, def.contract, { events: false, fuelLoad: 100 });
     const M = G.mission, f = G.flight, c = G.contract;
-    G.freeFlight = false; M.intro = 0; M.phase = 'route';
+    G.freeFlight = false; M.intro = 0; M.phase = 'route'; M.diff = { wind: 1, ice: 1, events: 0, pay: 1, list: [] }; M.emgPlan = []; // lessons stay calm & standard
     const ls = { id: def.id, def, step: 0, done: false, passT: 0, failT: 0, failed: false, flags: { sawSputter: false, safeT: 0 } };
     M.lesson = ls; G.lesson = ls;
     if (def.setup === 'gates') {
@@ -419,7 +429,8 @@
       else if (G.ctl.throttle <= 0 && f.groundSpeed < 2.0) inp.brake = true;
     }
     const emgPow = (M.emg && M.emg.type === 'sputter') ? (0.52 + 0.16 * Math.sin(M.time * 21)) : 1;
-    F.update(f, inp, dt, { wind: c.wind, storm: M.storm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free });
+    const wMul = M.diff ? M.diff.wind : 1, iMul = M.diff ? M.diff.ice : 1;
+    F.update(f, inp, dt, { wind: { dir: c.wind.dir, kt: c.wind.kt * wMul }, storm: M.storm, time: M.time, cargo: c.cargo, power: emgPow, free: !!M.free, iceMul: iMul });
     updateRivalAndEmg(G, M, f, c, dt);
     if (M.free) {
       // sandbox: never finalize; reset on crash and relaunch after a 4 s stop on the ground
@@ -591,12 +602,38 @@
       if (dmgDelta > 0.5) lines.push({ key: 'pay.damage', amt: -Math.round(base * 0.004 * dmgDelta) });
       lines.push({ key: 'pay.fuel', amt: -(Math.round(f.fuelUsed * 1.2) + 10) });
     }
+    // difficulty pay multiplier (Calm 0.85x / Standard 1.0x / Storm 1.25x), shown as a ledger line next to base pay
+    const diffObj = MS.diff(G);
+    if (!crashed && diffObj.pay !== 1) {
+      const total0 = Math.max(0, lines.reduce((s, l) => s + l.amt, 0)), adj = Math.round(total0 * (diffObj.pay - 1));
+      if (adj !== 0) lines.splice(1, 0, { key: 'pay.diff', amt: adj, args: { p: Math.abs(Math.round((diffObj.pay - 1) * 100)), d: AP.L('diff.' + G.profile.settings.difficulty) } });
+    }
     const total = crashed ? 0 : Math.max(0, lines.reduce((s, l) => s + l.amt, 0));
     const completed = !crashed && landed, onRunway = completed && td && !td.rough;
     const diverted = M.diverted || M.landedOther;
     // grade metrics for the report
     let grade = td ? td.grade : 'F', score = td ? td.score : 0, pts = td ? td.pts : { sink: 0, center: 0, zone: 0, speed: 0, bank: 0 };
     const maxPts = td ? td.max : { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 };
+    // personal best: store the fastest clean runway run per contract as a capped sample path (<= 64 points) for the teal PB ghost
+    const pbOld = p.pb ? p.pb[c.id] : null;
+    let pbDelta, pbNew = false;
+    if (!G.shotStaged && !crashed && onRunway) {
+      MS.ensureSettings(p);
+      if (!pbOld || M.time < pbOld.time) {
+        pbNew = true; pbDelta = pbOld ? M.time - pbOld.time : undefined;
+        const src = M.samples || [], cap = 64, arr = [];
+        if (src.length) {
+          const stepN = Math.max(1, (src.length - 1) / (cap - 1));
+          for (let k = 0; k < cap; k++) {
+            const s = src[Math.min(src.length - 1, Math.round(k * stepN))], tt = Math.round(s.t * 10) / 10;
+            if (!arr.length || arr[arr.length - 1][0] !== tt) arr.push([tt, Math.round(s.x), Math.round(s.altFt), Math.round(s.z)]);
+          }
+        }
+        if (!arr.length) arr.push([0, Math.round(f.x), Math.round(f.y * 3.28084), Math.round(f.z)]);
+        p.pb[c.id] = { time: Math.round(M.time * 100) / 100, grade, samples: arr };
+      } else pbDelta = M.time - pbOld.time;
+    } else if (pbOld) pbDelta = M.time - pbOld.time;
+    const pbBest = p.pb && p.pb[c.id] ? p.pb[c.id].time : Math.round(M.time * 100) / 100;
     // profile mutation
     const before = { money: p.money, rank: MS.rankIndex(p.stats.pay), feats: p.feats.slice(), unlocked: p.unlocked };
     const newFeats = [];
@@ -644,6 +681,7 @@
       surgeGates: M.surgeGates || 0, surgeBonus: M.surgeBonus || 0, gustPeak: M.gustPeak || c.wind.kt,
       rival: { time: rivalTime, beat: beatRival, gap: M.time - rivalTime },
       letter: D.LETTERS[G.contractIdx] || D.LETTERS[0],
+      pb: { time: pbBest, prev: pbOld ? pbOld.time : undefined, delta: pbDelta, isNew: pbNew },
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
     };
     G.report = report; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
@@ -727,6 +765,11 @@
     f.engineTemp = 78; f.flaps = 3; f.gearDown = true; f.gear = 1; f.onGround = false; f.landed = false; f.airTime = 25;
     f.landingLight = true; f.vy = -2.0; f.agl = f.y - AP.PLANE_H - dst.elev; f.crashed = false; f.stall = false; f.damage = 0; f.ice = 0.06;
     baseWind(f, c.wind); f.gustKt = 12; M.gustPeak = 12; // gusting crosswind into Kestrel (HUD wind chip reads 250° / 06G12 KT)
+    // VESPER ghost composed on final ahead-right of the threshold so the landing shot shows the rival on approach
+    if (M.rival) {
+      M.rivalOverride = { x: f.x + dst.dirx * 152 + dst.rx * 36, y: f.y + 7.5, z: f.z + dst.dirz * 152 + dst.rz * 36, yaw: Math.atan2(dst.dirx, -dst.dirz) - 0.10, pitch: 0.02 };
+      M.rival.pos = M.rivalOverride; M.rival.gapSec = 1.2; M.rival.planeArc = M.rival.total * 0.90; M.rival.rivalArc = M.rival.total * 0.88;
+    }
     // pre-bend trails so they don't intersect stands
     syntheticTrails(f, 20);
     for (let k = 0; k < 4; k++) f.trails[k].forEach(p => { p.y += 1.2; });
@@ -794,9 +837,13 @@
       feats: ['first_light', 'greased', 'gate_runner', 'vesper'], moneyBefore: 300, moneyAfter: 935, bankAfter: 935,
       rankBefore: 0, rankAfter: 0, rankUp: false, cleanGates: true, ringsHit: totalGates, totalGates, dropsOk: 0, dropNeeded: 0,
       diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, gustPeak: 15,
-      rival: { time: 304, beat: true, gap: -12 }, letter: D.LETTERS[0], next: [1, 2, 3], staged: true, destAp, newUnlock: false
+      rival: { time: 304, beat: true, gap: -12 }, letter: D.LETTERS[0],
+      pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
-    if (G.profile) { G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper']; G.profile.unlocked = 4; }
+    if (G.profile) {
+      G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper']; G.profile.unlocked = 4;
+      MS.ensureSettings(G.profile); G.profile.pb['first-light'] = { time: 292, grade: 'A', samples: [[0, 2320, 259, -1780], [60, 2210, 720, -2140], [120, 2540, 900, -2520], [292, 2543, 12, -1993]] };
+    }
     G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
     return report;
   };

@@ -275,6 +275,15 @@
     { xp: 6500, name: { en: 'Coast Legend', zh: '海岸传奇' } }
   ];
 
+  // ---- Difficulty scaling (Settings): wind multiplier, icing multiplier, seeded emergency count, pay multiplier ----
+  D.DIFFICULTY = {
+    calm: { wind: 0.70, ice: 0.60, events: 2, pay: 0.85, list: [0.34, 0.68] },
+    standard: { wind: 1.00, ice: 1.00, events: 3, pay: 1.00, list: [0.30, 0.52, 0.74] },
+    storm: { wind: 1.28, ice: 1.35, events: 4, pay: 1.25, list: [0.24, 0.42, 0.60, 0.78] }
+  };
+  D.SETTINGS_DEFAULT = { difficulty: 'standard', hudScale: 1.0, reduceFlash: false, colorblind: false, volume: 0.8, invertPitch: false };
+  D.HUD_SCALES = [0.85, 1.0, 1.1];
+
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----
   D.STAGE = {
     flight: { x: 1520, z: 680, y: 140, hdg: 36, speed: 64, throttle: 0.6, fuel: 72, temp: 84, time: 168, roll: -0.06, pitch: 0.025 },

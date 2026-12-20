@@ -372,13 +372,16 @@
 
   // Aurora whiteout overlay: thick pale-teal vignette, drifting scan shimmer and glowing instrument rims.
   HUD.whiteout = function (ctx, g, lvl) {
-    const a = U.sat(lvl);
+    const rf = g.profile && g.profile.settings && g.profile.settings.reduceFlash;
+    const a = U.sat(lvl) * (rf ? 0.42 : 1);
     const rg = ctx.createRadialGradient(640, 320, 120, 640, 360, 720);
     rg.addColorStop(0, 'rgba(190,246,236,0)'); rg.addColorStop(0.55, 'rgba(180,242,232,' + (0.20 * a).toFixed(3) + ')'); rg.addColorStop(1, 'rgba(214,252,246,' + (0.78 * a).toFixed(3) + ')');
     ctx.fillStyle = rg; ctx.fillRect(0, 0, 1280, 720);
-    ctx.save(); ctx.globalAlpha = 0.10 * a; ctx.strokeStyle = '#d6fff8'; ctx.lineWidth = 1.2;
-    for (let yy = 60 + ((g.time * 90) % 16); yy < 700; yy += 16) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(1280, yy); ctx.stroke(); }
-    ctx.restore();
+    if (!rf) {
+      ctx.save(); ctx.globalAlpha = 0.10 * a; ctx.strokeStyle = '#d6fff8'; ctx.lineWidth = 1.2;
+      for (let yy = 60 + ((g.time * 90) % 16); yy < 700; yy += 16) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(1280, yy); ctx.stroke(); }
+      ctx.restore();
+    }
     // instruments glow teal through the haze
     ctx.save(); ctx.shadowColor = C.teal; ctx.shadowBlur = 22 * a; ctx.strokeStyle = 'rgba(170,250,235,' + (0.65 * a).toFixed(3) + ')'; ctx.lineWidth = 2;
     UI.rrect(ctx, 32, 231, 96, 37, 7); ctx.stroke(); UI.rrect(ctx, 1152, 231, 96, 37, 7); ctx.stroke();
