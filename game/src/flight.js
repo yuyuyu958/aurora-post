@@ -25,7 +25,7 @@
       gearDown: true, gear: 1, flaps: 0, brake: false,
       onGround: true, groundSpeed: 0, airTime: 0, agl: 0,
       stall: false, overheat: false, bingo: false, overspeed: false,
-      landed: false, crashed: false, crash: null, touchdown: null, rough: false,
+      landed: false, crashed: false, crash: null, touchdown: null, rough: false, burstT: 0,
       shake: 0, turb: 0, inStorm: 0, gust: 0, gustKt: contract.wind.kt,
       wind: { x: 0, z: 0, kt: contract.wind.kt, dir: contract.wind.dir },
       trails: [[], [], [], []], trailAcc: 0, autoBrake: false,
@@ -97,6 +97,7 @@
       state.landed = true; state.rough = false; state.onGround = true; state.groundSpeed = state.speed;
       state.y = rw.ap.elev + AP.PLANE_H; state.vy = 0; state.roll = 0; state.pitch = 0;
       state.yaw = U.rad(rw.ap.hdg + (dirSign < 0 ? 180 : 0));
+      state.burstT = 0.95; // snow-spray burst timer (visual only)
       state.touchdown = {
         grade: g.grade, score: g.score, pts: g.pts, max: g.max, sink, lateral: lat, zone,
         speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: rw.ap.id, rough: false, damage: dmg, dirSign,
@@ -115,6 +116,7 @@
       if (state.damage >= 100) { crash(state, 'crash.structure'); return; }
       state.landed = true; state.rough = true; state.onGround = true; state.groundSpeed = state.speed;
       state.y = gy + AP.PLANE_H; state.vy = 0; state.roll = 0;
+      state.burstT = 0.8;
       state.touchdown = {
         grade: 'F', score: 18, pts: { sink: 0, center: 0, zone: 0, speed: 0, bank: 0 }, max: { sink: 30, center: 25, zone: 25, speed: 15, bank: 5 },
         sink, lateral: 60, zone: 0, speed: state.speed, speedKt: state.speed * M2KT, bankDeg, apId: null, rough: true, damage: dmg
@@ -132,6 +134,7 @@
   F.update = function (state, input, dt, env) {
     if (state.crashed) return;
     state.time += dt; state.brake = !!input.brake;
+    if (state.burstT > 0) state.burstT = Math.max(0, state.burstT - dt);
     const t = env.time, rwNow = T.runwayAt(state.x, state.z);
     const gyNow = rwNow ? rwNow.ap.elev : Math.max(0, T.heightAt(state.x, state.z));
     const agl = Math.max(0, state.y - AP.PLANE_H - gyNow);

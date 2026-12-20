@@ -110,6 +110,8 @@
   // 96 s cycle with a smooth peak window; each contract shifts the phase so sorties peak at different times.
   // The live level drives the sky/sea/curtain brightness, the HUD AURORA meter and the surge-gate pay bonus.
   MS.surgeAt = function (t, contractIdx) {
+    const c = D.CONTRACTS[contractIdx || 0];
+    if (c && c.surgeLock) return { lvl: c.surgeLock, phase: 0.72 }; // surge-chain contracts are locked at peak
     const cyc = 96, ph = ((((t + (contractIdx || 0) * 29) % cyc) + cyc) % cyc) / cyc;
     const lvl = U.smooth(0.46, 0.62, ph) * (1 - U.smooth(0.82, 0.94, ph));
     return { lvl, phase: ph };
@@ -288,7 +290,8 @@
     M.landing = objKind === 'land';
     if (objKind === 'ring') {
       const dist = Math.hypot(it.x - f.x, it.y - f.y, it.z - f.z);
-      if (dist < it.r + 6) {
+      // surge-chain contracts: the gate only arms while the aurora surge is above the peak threshold
+      if (dist < it.r + 6 && !(c.type === 'surge' && surgeNow <= 0.55)) {
         M.ringsHit++; M.nearRing = false;
         const gateOff = Math.max(1, Math.round(dist * 0.35));
         MS.event(M, 'good', 'ev.gate', { n: M.ringsHit, t: M.totalGates, d: gateOff });
@@ -299,7 +302,7 @@
           MS.event(M, 'good', 'ev.surgeGate', { n: M.surgeGates });
           MS.radio(G, 'radio.surgeGate', { n: M.surgeGates });
         }
-        G.toast('ring');
+        G.toast('ring', M.ringsHit); // streak length drives the ascending gate-chime arpeggio
         M.idx++;
         if (M.items[M.idx].type === 'land') {
           if (M.ringsHit > 0) { MS.event(M, 'good', 'ev.gateAll', { n: M.ringsHit }); MS.radio(G, 'radio.course', { ap: AP.D(M.destAp.name) }); }

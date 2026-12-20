@@ -66,14 +66,48 @@
     const alert = g.alertPulse > 0 ? 1 : 0;
     alertGain.gain.setTargetAtTime(alert * 0.06, t, 0.03);
     alertOsc.o.frequency.setTargetAtTime(880 + (g.alertHi ? 180 : 0), t, 0.02);
+    if (!A.on) { A._wasLanded = !!(f && f.landed); A._radLen = g.radio ? g.radio.length : 0; A._radT = g.radio && g.radio.length ? g.radio[g.radio.length - 1].t : -1; return; }
+    // touchdown thump: low body drop + low-passed noise burst on the landing transition
+    const landedNow = !!(f && f.landed && !f.crashed && state === 'flight');
+    if (landedNow && !A._wasLanded) {
+      const n = ctx.createBufferSource(); n.buffer = noiseBuf; const nf = ctx.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 280;
+      const ng = gainNode(0.55); n.connect(nf); nf.connect(ng); ng.connect(master); ng.gain.setValueAtTime(0.5, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.42); n.start(t); n.stop(t + 0.46);
+      const o2 = ctx.createOscillator(); o2.type = 'sine'; const g2 = gainNode(0.5); o2.connect(g2); g2.connect(master);
+      o2.frequency.setValueAtTime(92, t); o2.frequency.exponentialRampToValueAtTime(36, t + 0.3); g2.gain.setValueAtTime(0.45, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.36); o2.start(t); o2.stop(t + 0.4);
+    }
+    A._wasLanded = landedNow;
+    // radio static blip whenever a new message lands in the co-pilot log
+    const rl = g.radio ? g.radio.length : 0, rT = rl ? g.radio[rl - 1].t : -1;
+    if (rl > 0 && (rl !== A._radLen || rT !== A._radT) && state !== 'title' && state !== 'hangar' && state !== 'feats') {
+      const sn = ctx.createBufferSource(); sn.buffer = noiseBuf; const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1750; sf.Q.value = 1.1;
+      const sg = gainNode(0.09); sn.connect(sf); sf.connect(sg); sg.connect(master); sg.gain.setValueAtTime(0.09, t); sg.gain.exponentialRampToValueAtTime(0.0008, t + 0.085); sn.start(t); sn.stop(t + 0.1);
+      const o3 = ctx.createOscillator(); o3.type = 'triangle'; const g3 = gainNode(0.05); o3.connect(g3); g3.connect(master);
+      o3.frequency.setValueAtTime(1180, t + 0.07); o3.frequency.setValueAtTime(1480, t + 0.105); g3.gain.setValueAtTime(0.045, t + 0.07); g3.gain.exponentialRampToValueAtTime(0.0008, t + 0.16); o3.start(t + 0.07); o3.stop(t + 0.18);
+    }
+    A._radLen = rl; A._radT = rT;
   };
 
-  // One-shot effects: 'ok' chime, 'warn' double beep, 'ring' sparkle, 'drop' thud, 'crash' boom, 'click' UI tick.
-  A.blip = function (kind) {
+  // One-shot effects: 'ok' chime, 'warn' double beep, 'ring' sparkle (optionally an ascending arpeggio whose
+  // length follows the gate streak), 'drop' thud, 'crash' boom, 'click' UI tick.
+  A.blip = function (kind, arg) {
     if (!ctx || !A.on) return;
     const t = ctx.currentTime, o = ctx.createOscillator(), gn = ctx.createGain();
     o.connect(gn); gn.connect(master);
     let dur = 0.16;
+    if (kind === 'ring' && typeof arg === 'number' && arg > 0) {
+      // gate-streak arpeggio: one pentatonic step per gate in the streak (2 notes minimum, 6 maximum)
+      const steps = [0, 3, 5, 7, 10, 12, 15], n = Math.min(6, Math.max(2, Math.round(arg) + 1)), notes = [];
+      for (let k = 0; k < n; k++) {
+        const on2 = ctx.createOscillator(), gg = ctx.createGain(); on2.connect(gg); gg.connect(master);
+        on2.type = k === n - 1 ? 'sine' : 'triangle';
+        const f = 660 * Math.pow(2, steps[k] / 12), ts = t + k * 0.062;
+        on2.frequency.setValueAtTime(f, ts); on2.frequency.exponentialRampToValueAtTime(f * 1.5, ts + 0.2);
+        gg.gain.setValueAtTime(0.0008, t); gg.gain.setValueAtTime(0.105 - k * 0.008, ts); gg.gain.exponentialRampToValueAtTime(0.0008, ts + 0.26);
+        on2.start(ts); on2.stop(ts + 0.3); notes.push(on2);
+      }
+      o.disconnect(); gn.disconnect();
+      return notes;
+    }
     if (kind === 'ring') { o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.exponentialRampToValueAtTime(1760, t + 0.22); dur = 0.38; gn.gain.setValueAtTime(0.12, t); }
     else if (kind === 'ok') { o.type = 'triangle'; o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(990, t + 0.09); dur = 0.28; gn.gain.setValueAtTime(0.12, t); }
     else if (kind === 'warn') { o.type = 'square'; o.frequency.setValueAtTime(420, t); dur = 0.3; gn.gain.setValueAtTime(0.07, t); o.frequency.setValueAtTime(330, t + 0.14); }

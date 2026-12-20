@@ -164,6 +164,20 @@
       name: { en: 'The Grand Circuit', zh: '环岛大环线' },
       desc: { en: 'Every light on the coast is watching. Seven gates, one storm front and the long run home to Kestrel Cay.',
         zh: '海岸上的每一盏灯都在看着你：七道闸门、一片风暴锋面，以及飞回红隼礁的漫长归途。' }
+    },
+    {
+      id: 'polar-dawn', type: 'dawn', from: 'frost', to: 'haven', gates: 5, drops: [],
+      pay: 1250, par: 235, cargo: 240, wind: { dir: 70, kt: 9 }, bend: -460, storm: null, dawn: true,
+      name: { en: 'Polar Dawn', zh: '极地破晓' },
+      desc: { en: 'The first mail flight of the dawn: a tight deadline race from Frosthollow to Havenport under a warming pink-and-amber horizon. Fast, smooth, early.',
+        zh: '破晓时分的第一班邮机：在粉橙渐亮的天际线下，从霜谷限时飞抵港湾镇。又快、又稳、赶在时限之前。' }
+    },
+    {
+      id: 'aurora-cascade', type: 'surge', from: 'drift', to: 'kestrel', gates: 5, drops: [],
+      pay: 1050, par: 420, cargo: 190, wind: { dir: 200, kt: 10 }, bend: 240, storm: null, surgeLock: 0.92,
+      name: { en: 'Aurora Cascade', zh: '极光涌动链' },
+      desc: { en: 'The sky is locked at surge peak: five gates that only count while the aurora is blazing. Ride the cascade — every gate pays a surge bonus.',
+        zh: '天空锁定在涌动峰值：五道闸门仅在极光炽烈时才算数。乘上涌动链——每一道闸门都附带涌动奖励。' }
     }
   ];
 
@@ -191,7 +205,7 @@
     { id: 'bingo_land', name: { en: 'Bingo Fuel', zh: '极限油量' }, desc: { en: 'Land safely with 12% fuel or less.', zh: '在燃油不超过 12% 的情况下安全降落。' } },
     { id: 'night_owl', name: { en: 'Night Owl', zh: '夜航常客' }, desc: { en: 'Complete five contracts after dark.', zh: '完成五份夜间邮件合同。' } },
     { id: 'centurion', name: { en: 'Coast Courier', zh: '千里邮差' }, desc: { en: 'Earn 5,000 career credits.', zh: '生涯累计收入达到 5000 积分。' } },
-    { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all ten contracts of the Aurora Post career.', zh: '完成极光邮政的全部十份合同。' } }
+    { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all twelve contracts of the Aurora Post career.', zh: '完成极光邮政的全部十二份合同。' } }
   ];
   D.RANKS = [
     { xp: 0, name: { en: 'Cadet', zh: '见习飞行员' } },

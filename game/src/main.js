@@ -119,9 +119,9 @@
     }
     else if (id === 'board') { gotoTitle(); }
   };
-  G.toast = function (kind) {
-    if (kind === 'warn') { G.alertPulse = 1.2; G.alertHi = true; AP.Audio.blip('warn'); }
-    else { AP.Audio.blip(kind); }
+  G.toast = function (kind, arg) {
+    if (kind === 'warn') { G.alertPulse = 1.2; G.alertHi = true; AP.Audio.blip('warn', arg); }
+    else { AP.Audio.blip(kind, arg); }
   };
 
   // ---------------- Input ----------------
@@ -304,7 +304,7 @@
       x: f.x, y: f.y, z: f.z, yaw: f.yaw, pitch: f.pitch, roll: f.roll, throttle: f.throttle, rpm: rpm,
       propAngle: f.propAngle || 0, gear: f.gear, flaps: f.flaps, rollIn: f.rollIn || 0, pitchIn: f.pitchIn || 0, yawIn: f.yawIn || 0,
       landingLight: f.landingLight !== false, crashed: f.crashed, trails: f.trails, title: !!titleLike,
-      onGround: !!f.onGround, groundSpeed: f.groundSpeed || 0
+      onGround: !!f.onGround, groundSpeed: f.groundSpeed || 0, burst: f.burstT || 0
     };
     return pl;
   }
@@ -312,9 +312,10 @@
     const st = G.state, f = G.flight;
     const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0 };
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
+    scene.dawn = 0;
     if (st === 'debrief') scene.surge = 0.92;
     else if (st === 'title' || st === 'hangar' || st === 'feats') scene.surge = G.mission ? 1.0 : 0.5;
-    else if (G.mission) scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl;
+    else if (G.mission) { scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl; scene.dawn = G.contract && G.contract.dawn ? 1 : 0; }
     if (st === 'debrief' || !f) return scene;
     if (st === 'title' || st === 'hangar' || st === 'feats') {
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);

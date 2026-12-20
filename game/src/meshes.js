@@ -565,6 +565,56 @@
       addLight(m.x, m.y + m.h * 0.55, m.z, 6, [1.0, 0.2, 0.12], 1, 2, mi * 0.9 + 0.8);
     });
 
+    // ---- Harbour industry: lit warehouses and gantry cranes silhouetted on the quays of four harbours ----
+    {
+      const hr = U.rng(77123);
+      [0, 1, 2, 4].forEach((hi, pi) => {
+        const hb = D.HARBORS[hi]; if (!hb) return;
+        let plot = null;
+        for (let tries = 0; tries < 70 && !plot; tries++) {
+          const a = hr() * 6.2832, rr = hb.r * (1.0 + hr() * 0.8), x = hb.x + Math.cos(a) * rr, z = hb.z + Math.sin(a) * rr;
+          const gh = AP.Terrain.groundAt(x, z); if (gh < 2.2 || gh > 26) continue;
+          const g2 = AP.Terrain.groundAt(x + 9, z + 9); if (Math.abs(g2 - gh) > 2.6) continue;
+          plot = { x, z, gh };
+        }
+        if (!plot) return;
+        const x = plot.x, z = plot.z, dx = hb.x - x, dz = hb.z - z, l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l;
+        const rot = Math.atan2(-fz, fx); // local +x points at the water
+        // two sheds with warm harbour-side window strips
+        [[0, 0, 11, 7.4, 20, 15], [-fz * 19, fx * 19, 8.5, 5.6, 13, 9.5]].forEach((sd, wi) => {
+          const sx = x + sd[0], sz = z + sd[1], gh = AP.Terrain.groundAt(sx, sz);
+          wb.box(sx, gh + sd[3] / 2, sz, sd[2], sd[3], sd[4], [0.055, 0.068, 0.12], rot, [0.09, 0.11, 0.19]);
+          const wx2 = sx + fx * (sd[2] / 2 + 0.1), wz2 = sz + fz * (sd[2] / 2 + 0.1);
+          wb.box(wx2, gh + sd[3] * 0.56, wz2, 0.14, 1.35, sd[5], [1.0, 0.68, 0.34, 1.0], rot);
+          addLight(sx + fx * (sd[2] * 0.5 + 2.5), gh + sd[3] * 0.8, sz + fz * (sd[2] * 0.5 + 2.5), wi ? 9 : 13, [1.0, 0.72, 0.4], 0.5, 0, 0);
+        });
+        // gantry crane beside the sheds: twin legs, long boom over the water, hoist cable + hook block, red beacon
+        const cx = x - fz * 13 - fx * 4, cz = z + fx * 13 - fz * 4, cg = Math.max(0.4, AP.Terrain.groundAt(cx, cz));
+        wb.tube(cx, cg + 14, cz, 1.05, 0.62, 28, 'y', [0.09, 0.11, 0.18], 8, 0.08);
+        wb.tube(cx + fx * 2.4, cg + 14, cz + fz * 2.4, 0.85, 0.5, 28, 'y', [0.08, 0.10, 0.16], 8, 0.08);
+        wb.box(cx + fx * 10, cg + 27.2, cz + fz * 10, 27, 1.15, 1.5, [0.11, 0.13, 0.21], rot, [0.17, 0.19, 0.28]);
+        wb.box(cx - fx * 3.6, cg + 27.4, cz - fz * 3.6, 5.2, 1.9, 2.3, [0.07, 0.09, 0.15], rot);
+        const hx2 = cx + fx * 19.5, hz2 = cz + fz * 19.5;
+        wb.box(hx2, cg + 19, hz2, 0.2, 15.5, 0.2, [0.3, 0.33, 0.42], 0);
+        wb.box(hx2, cg + 10.6, hz2, 1.7, 1.4, 1.7, [0.62, 0.34, 0.12], rot);
+        addLight(cx + fx * 16, cg + 26.5, cz + fz * 16, 9, [1.0, 0.86, 0.62], 0.95, 0, 0);
+        addLight(cx, cg + 28.9, cz, 7, [1.0, 0.2, 0.12], 1, 2, pi * 1.3);
+      });
+    }
+
+    // ---- Frozen ponds: pale sky-reflecting ice sheets on the flatter lowlands ----
+    [[4300, 1050, 36, 22, 0.4], [-2400, 3300, 42, 26, -0.3], [760, 3550, 30, 19, 0.9]].forEach(pd => {
+      const cx = pd[0], cz = pd[1], rx = pd[2], rz = pd[3], rot = pd[4], N = 14, cy = AP.Terrain.groundAt(cx, cz), rim = [];
+      for (let k = 0; k < N; k++) {
+        const a = k / N * 6.2832, rr = 0.84 + 0.16 * Math.sin(a * 3 + rot * 5), lx = Math.cos(a) * rx * rr, lz = Math.sin(a) * rz * rr;
+        const px = cx + lx * Math.cos(rot) - lz * Math.sin(rot), pz = cz + lx * Math.sin(rot) + lz * Math.cos(rot);
+        rim.push([px, AP.Terrain.groundAt(px, pz) + 0.17, pz]);
+      }
+      const cen = [cx, cy + 0.2, cz];
+      for (let k = 0; k < N; k++) wb.tri(cen, rim[k], rim[(k + 1) % N], [0.36, 0.62, 0.86, 0.24], [0, 1, 0], [0, 1, 0], [0, 1, 0]);
+      lights.push({ x: cx, y: cy + 0.9, z: cz, size: 30, r: 0.42, g: 0.68, b: 0.92, a: 0.09, blink: 0, phase: 0 });
+    });
+
     return { staticMesh: wb.build(), lights, beacons };
   }
 
@@ -580,6 +630,8 @@
       W.ringR = 40;
       // soft warm lighthouse sweep: narrow enough to stay below the eye line on approach, fast-fading so it never saturates
       W.beam = makeBeam(760, 28, 14, 6, [1.0, 0.84, 0.58], 0.55, 1.45, 0.45);
+      // tall cool searchlight shaft swept skyward from the lighthouses (additive, slow elevation wobble)
+      W.searchBeam = makeBeam(1500, 52, 16, 9, [0.66, 0.84, 1.0], 0.34, 1.15, 0.5);
       W.landingCone = makeBeam(125, 13, 12, 5, [1.0, 0.93, 0.76], 0.085, 1.7, 0.15);
       W.rotor = makeRotor();
       W.dropRing = makeTorus(1, 0.035, 40, 5);
