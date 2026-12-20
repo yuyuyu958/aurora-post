@@ -140,20 +140,25 @@
     // ---------- top bar ----------
     UI.panel(ctx, 18, 12, 1244, 46, { r: 10, tick: true, lw: 1.3 });
     UI.emblem(ctx, 43, 35, 15);
-    UI.text(ctx, L('contractN', { n: String(g.contractIdx + 1).padStart(2, '0'), t: D.CONTRACTS.length }), 66, 26, AP.font(600, 11.5), C.amber, 'left');
+    UI.text(ctx, M.free ? L('free.tag') : g.lesson ? L('ls.tag', { n: String(D.LESSONS.findIndex(l => l.id === g.lesson.id) + 1).padStart(2, '0') }) : L('contractN', { n: String(g.contractIdx + 1).padStart(2, '0'), t: D.CONTRACTS.length }), 66, 26, AP.font(600, 11.5), C.amber, 'left');
     UI.text(ctx, AP.D(c.name), 66, 47, AP.font(700, 18.5), C.cream, 'left');
     ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(250, 22, 1.2, 26);
     const objText = L(obj.key, obj.args), objKey = L('obj.' + obj.kind + '.short');
-    UI.text(ctx, obj.kind === 'ring' ? L('hud.ring', { n: obj.n, t: obj.t }) : obj.kind === 'drop' ? L('hud.drop') : obj.kind === 'land' ? L('lp.mode') : obj.kind === 'rollout' ? L('obj.done') : '', 268, 25, AP.font(700, 11.5), C.teal, 'left');
+    UI.text(ctx, obj.kind === 'ring' ? L('hud.ring', { n: obj.n, t: obj.t }) : obj.kind === 'drop' ? L('hud.drop') : obj.kind === 'land' ? L('lp.mode') : obj.kind === 'rollout' ? L('obj.done') : obj.kind === 'free' ? L('obj.freeShort') : '', 268, 25, AP.font(700, 11.5), C.teal, 'left');
     UI.text(ctx, objText.length > 46 && AP.lang === 'zh' ? objText.slice(0, 46) + '…' : objText, 268, 46, AP.font(700, 15.5), C.cream, 'left');
-    // dist & timer
-    const distTxt = (obj.distNM !== undefined ? obj.distNM.toFixed(2) : '0.00') + ' ' + L('nm');
+    // dist & timer (free flight hides the timer/par pressure)
+    const distTxt = (obj.distNM !== undefined ? obj.distNM.toFixed(2) : '—') + ' ' + L('nm');
     UI.text(ctx, L('hud.dist'), 900, 25, AP.font(700, 11), C.teal, 'right');
     UI.text(ctx, distTxt, 900, 47, AP.font(700, 21), C.amberHi, 'right');
     UI.text(ctx, L('hud.time'), 1010, 25, AP.font(700, 11), C.teal, 'right');
-    const overPar = M.time > c.par;
-    UI.text(ctx, U.fmtTime(M.time), 1005, 48, AP.font(700, 25), overPar ? C.red : C.cream, 'left');
-    UI.text(ctx, L('db.par') + ' ' + U.fmtTimeT(c.par), 1246, 44, AP.font(600, 12), overPar ? C.red : C.dim, 'right');
+    if (M.free) {
+      UI.text(ctx, L('free.timer'), 1005, 47, AP.font(700, 21), C.teal, 'left');
+      UI.text(ctx, L('free.par'), 1246, 44, AP.font(600, 11.5), C.dim, 'right');
+    } else {
+      const overPar = M.time > c.par;
+      UI.text(ctx, U.fmtTime(M.time), 1005, 48, AP.font(700, 25), overPar ? C.red : C.cream, 'left');
+      UI.text(ctx, L('db.par') + ' ' + U.fmtTimeT(c.par), 1246, 44, AP.font(600, 12), overPar ? C.red : C.dim, 'right');
+    }
 
     // ---------- heading ribbon ----------
     UI.panel(ctx, 470, 64, 340, 42, { r: 9, lw: 1.1 });
@@ -183,7 +188,7 @@
     }
 
     // ---------- rival ghost race strip (top-right, mirrors the heading ribbon height) ----------
-    if (M.rival) HUD.raceBar(ctx, g, M, f);
+    if (M.rival && M.rivalOn !== false) HUD.raceBar(ctx, g, M, f);
     // ---------- left: ALT tape + VS ----------
     UI.panel(ctx, 22, 136, 116, 250, { r: 9 });
     UI.text(ctx, L('hud.alt'), 80, 153, AP.font(700, 11), C.teal, 'center');
@@ -285,6 +290,13 @@
     if (obj.x !== undefined && !f.crashed && obj.kind !== 'rollout' && obj.kind !== 'done' && !(obj.kind === 'land' && landingMode)) {
       HUD.marker3D(ctx, g, obj, hdg);
     }
+    // ---------- flight-school checklist, pass stamp & free-flight hint ----------
+    if (g.lesson) HUD.lessonPanel(ctx, g, M, f);
+    if (M.free && !M.bigMap) {
+      const ft = L('hint.free'), fw = UI.tw(ctx, ft, AP.font(700, 12.5)) + 32;
+      UI.rrect(ctx, 640 - fw / 2, 496, fw, 28, 14); ctx.fillStyle = 'rgba(6,10,28,0.78)'; ctx.fill(); ctx.strokeStyle = 'rgba(77,240,207,0.4)'; ctx.lineWidth = 1.1; ctx.stroke();
+      UI.text(ctx, ft, 640, 515, AP.font(700, 12.5), C.teal, 'center');
+    }
     // ---------- emergency banner + aurora whiteout vignette ----------
     if (M.emg && M.emg.type === 'whiteout' && M.emg.lvl > 0.01) HUD.whiteout(ctx, g, M.emg.lvl);
     if (M.banner && M.time < M.banner.until) {
@@ -299,6 +311,33 @@
     HUD.warnings(ctx, g, obj, landingMode, hdg);
     if (g.bigMap) HUD.bigMap(ctx, g);
     ctx.restore();
+  };
+
+  // Flight-school checklist card (top-right under the race strip) with live ticked steps and a pass stamp overlay.
+  HUD.lessonPanel = function (ctx, g, M, f) {
+    const ls = g.lesson; if (!ls || g.viewMode === 'cockpit') return;
+    const def = ls.def, x = 836, y = 112, w = 290, rows = def.steps.length, h = 34 + rows * 21;
+    UI.panel(ctx, x, y, w, h, { r: 10, lw: 1.2, stroke: ls.done ? 'rgba(77,240,207,0.7)' : 'rgba(255,179,71,0.45)' });
+    ctx.beginPath(); ctx.arc(x + 15, y + 15, 3.2, 0, 6.2832); ctx.fillStyle = ls.done ? C.teal : C.amber; ctx.fill();
+    UI.text(ctx, L('ls.tag', { n: String(D.LESSONS.findIndex(l => l.id === ls.id) + 1).padStart(2, '0') }) + ' · ' + AP.D(def.name), x + 24, y + 19, AP.font(700, 10.5), ls.done ? C.teal : C.amberHi, 'left');
+    def.steps.forEach((st, i) => {
+      const yy = y + 39 + i * 21, done = i < ls.step, cur = i === ls.step && !ls.done;
+      ctx.beginPath(); ctx.arc(x + 16, yy - 3.5, 5.5, 0, 6.2832); ctx.fillStyle = done ? C.teal : 'rgba(255,255,255,0.08)'; ctx.fill();
+      ctx.strokeStyle = done ? C.teal : cur ? C.amber : 'rgba(160,175,205,0.5)'; ctx.lineWidth = 1.3; ctx.stroke();
+      if (done) UI.text(ctx, '✓', x + 16, yy, AP.font(700, 9.5), '#062028', 'center');
+      UI.text(ctx, UI.ellipsis(ctx, L(st.key), w - 46, AP.font(done ? 600 : 700, 11, 'b')), x + 28, yy, AP.font(done ? 600 : 700, 11, 'b'), done ? 'rgba(180,230,220,0.75)' : cur ? C.cream : 'rgba(200,210,232,0.6)', 'left');
+    });
+    if (ls.done) {
+      // pass stamp pops onto the center of the screen
+      const k = U.sat(ls.passT / 0.28), sc = 1 + 0.45 * Math.pow(1 - k, 3), a = U.sat(k * 1.6);
+      ctx.save(); ctx.translate(640, 400); ctx.rotate(-0.08); ctx.scale(sc, sc); ctx.globalAlpha = a;
+      ctx.shadowColor = C.teal; ctx.shadowBlur = 26;
+      UI.rrect(ctx, -168, -42, 336, 84, 14); ctx.fillStyle = 'rgba(10,44,48,0.92)'; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 3; ctx.stroke();
+      ctx.shadowBlur = 0; UI.rrect(ctx, -159, -33, 318, 66, 10); ctx.strokeStyle = 'rgba(77,240,207,0.6)'; ctx.lineWidth = 1.2; ctx.stroke();
+      UI.text(ctx, '★ ' + L('ls.passed') + ' ★', 0, -6, AP.font(700, 25), C.teal, 'center');
+      UI.text(ctx, L('ls.passReward', { c: def.reward }), 0, 20, AP.font(700, 14), C.amberHi, 'center');
+      ctx.restore();
+    }
   };
 
   // Rival ghost race strip: "RACE · VESPER" with live signed gap and a twin-marker course bar, plus a small

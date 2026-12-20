@@ -181,6 +181,65 @@
     }
   ];
 
+  // ---- Flight School: five guided in-flight lessons (reusing contracts as sandboxes; steps tick off live) ----
+  D.LESSONS = [
+    { id: 'takeoff', name: { en: '01 · First Takeoff', zh: '01 · 第一次起飞' }, reward: 60, contract: 0, setup: 'runway',
+      desc: { en: 'Hold Up / W to open the throttle and lift off, then climb into the night sky.', zh: '按住 ↑ / W 加油门并离地，然后爬升进入夜空。' },
+      steps: [{ id: 'thr', key: 'ls.takeoff.s1' }, { id: 'lift', key: 'ls.takeoff.s2' }, { id: 'climb', key: 'ls.takeoff.s3' }] },
+    { id: 'gates', name: { en: '02 · Aurora Gates', zh: '02 · 穿越光环' }, reward: 70, contract: 3, setup: 'gates',
+      desc: { en: 'Thread two glowing aurora gates in a row to learn the mail route.', zh: '连续穿过两道光环，熟悉邮路闸门的节奏。' },
+      steps: [{ id: 'gate1', key: 'ls.gates.s1' }, { id: 'gate2', key: 'ls.gates.s2' }] },
+    { id: 'storm', name: { en: '03 · Icing & Storm', zh: '03 · 结冰与风暴' }, reward: 80, contract: 4, setup: 'storm',
+      desc: { en: 'Climb in the storm front until ice builds, then descend low to shed it.', zh: '在风暴锋面中爬升让机翼结冰，再下降到低空除冰。' },
+      steps: [{ id: 'iceUp', key: 'ls.storm.s1' }, { id: 'iceShed', key: 'ls.storm.s2' }] },
+    { id: 'landing', name: { en: '04 · Crosswind Landing', zh: '04 · 侧风着陆' }, reward: 90, contract: 0, setup: 'landing',
+      desc: { en: 'Ride the glide path into gusty Kestrel Cay and make a clean touchdown.', zh: '沿着下滑道进入阵风中的红隼礁，完成一次漂亮着陆。' },
+      steps: [{ id: 'glide', key: 'ls.landing.s1' }, { id: 'land', key: 'ls.landing.s2' }] },
+    { id: 'emergency', name: { en: '05 · Emergency Drill', zh: '05 · 应急演练' }, reward: 80, contract: 0, setup: 'emergency',
+      desc: { en: 'An engine sputters mid-cruise: ease the throttle below 55% to recover, then stay airborne.', zh: '巡航中引擎喘振：把油门收到 55% 以下恢复动力，然后保持飞行。' },
+      steps: [{ id: 'sputter', key: 'ls.emergency.s1' }, { id: 'safe', key: 'ls.emergency.s2' }] }
+  ];
+
+  // ---- Letters: one named mail letter carried by each contract (story arc + debrief wax-seal + Letters album) ----
+  D.LETTERS = [
+    { title: { en: 'The Lighthouse Keeper’s Recipe', zh: '守塔人的食谱' }, from: { en: 'Maren Holt, Kestrel Bakery', zh: '玛伦·霍尔特，红隼面包房' }, to: { en: 'Old Tomas, Kestrel East Light', zh: '老托马斯，红隼东灯塔' },
+      story: { en: 'A card of sourdough starter and a promise to keep the lamp lit through the equinox gales.', zh: '一张酸面包酵种配方，还有一起守灯度过春分风暴的约定。' },
+      thanks: { en: '“Tell the pilot the bread was still warm. The light will burn bright tonight.”', zh: '“告诉飞行员，面包还是温的。今晚的灯会一直亮着。”' } },
+    { title: { en: 'A Prescription for Lowmoor', zh: '寄往低沼的处方' }, from: { en: 'Dr. Ilse Vane, Havenport Clinic', zh: '伊尔丝·瓦恩医生，港湾镇诊所' }, to: { en: 'The Aker family, Lowmoor', zh: '低沼的阿克尔一家' },
+      story: { en: 'Winter tonic and a hand-drawn get-well card from the whole harbour school.', zh: '一瓶冬季药水，还有港湾学校孩子们手绘的康复贺卡。' },
+      thanks: { en: '“Little Nils slept through the night. Thank you for flying low and slow.”', zh: '“小尼尔斯一觉睡到了天亮。谢谢你飞得又低又稳。”' } },
+    { title: { en: 'Lamp Oil & Letters for Drift', zh: '给浮冰灯塔的灯油与信' }, from: { en: 'Coast Light Board', zh: '海岸灯塔委员会' }, to: { en: 'Keeper Ansel, Drift Atoll', zh: '安塞尔守塔人，浮冰环礁' },
+      story: { en: 'A service ledger, a new wick, and three stamped postcards for the keeper’s collection.', zh: '一本检修记录、一根新灯芯，还有三张盖好戳的明信片。' },
+      thanks: { en: '“Every ship on the atoll saw the beam spin tonight. Worth the short runway.”', zh: '“今晚环礁上的每艘船都看见了光束。这条短跑道值了。”' } },
+    { title: { en: 'Aurora Postcards', zh: '极光明信片' }, from: { en: 'Class 4B, Kestrel School', zh: '红隼学校四年级乙班' }, to: { en: 'Pen pals across Lowmoor', zh: '低沼各地的笔友' },
+      story: { en: 'Twenty hand-coloured postcards painted from the schoolyard during the last aurora.', zh: '二十张手绘明信片，画的是上次极光时校园里看到的夜空。' },
+      thanks: { en: '“Our pen pals pinned every card above their desks. The whole coast is connected.”', zh: '“笔友把每张明信片都钉在了课桌上。整条海岸连在了一起。”' } },
+    { title: { en: 'Frosthollow Weather Log', zh: '霜谷气象日志' }, from: { en: 'Stormwatch Station', zh: '风暴观测站' }, to: { en: 'Frosthollow Signal Hut', zh: '霜谷信号小屋' },
+      story: { en: 'Barometer readings from the moving front, sealed in oilcloth against the ice.', zh: '活动锋面的气压读数，用油布仔细包好以防结冰。' },
+      thanks: { en: '“Your drop landed square in the light. The forecast went out on time.”', zh: '“你的投递正好落在灯光区。预报准时发出了。”' } },
+    { title: { en: 'The Skarn Sketchbook', zh: '斯卡尔速写本' }, from: { en: 'Anselm the Cartographer', zh: '制图师安塞尔姆' }, to: { en: 'The Skarn Shelf Refuge', zh: '斯卡尔雪岭避难所' },
+      story: { en: 'Fresh charts of the snow shelf, with a margin note about the 500-metre strip.', zh: '最新的雪岭台地海图，页边还写着关于 500 米跑道的提醒。' },
+      thanks: { en: '“Every line was drawn true. The refuge wall looks a little less lonely now.”', zh: '“每一条线都画得准极了。避难所的墙上不再那么冷清。”' } },
+    { title: { en: 'Drift Atoll Supply Roster', zh: '浮冰环礁补给清单' }, from: { en: 'Havenport Harbour Office', zh: '港湾镇港务局' }, to: { en: 'Drift Atoll Co-op', zh: '浮冰环礁合作社' },
+      story: { en: 'Ration cards and seed packets for the spring planting, plus a fuel chit for the generator.', zh: '春季播种用的配给卡和种子袋，还有一张发电机燃油凭条。' },
+      thanks: { en: '“We made it on the last of the tank. The seeds are already in the ground.”', zh: '“靠着最后一点油我们撑过来了。种子已经下地了。”' } },
+    { title: { en: 'Night Owl’s Love Letter', zh: '夜枭的情书' }, from: { en: 'Jonas, Havenport Post Room', zh: '约纳斯，港湾镇邮件室' }, to: { en: 'Elsa, Frosthollow', zh: '艾尔莎，霜谷' },
+      story: { en: 'A sealed envelope with a sprig of dried heather tucked beneath the flap.', zh: '一封封好的信，封口下还夹着一小枝干石楠。' },
+      thanks: { en: '“I read it twice before the stove. He remembered the heather. Write back soon.”', zh: '“我在炉火前读了两遍。他还记得石楠。快点回信啊。”' } },
+    { title: { en: 'Two Parcels, Two Towns', zh: '两袋邮件，两座小镇' }, from: { en: 'Kestrel Fibre Guild', zh: '红隼织造行会' }, to: { en: 'Havenport & Lowmoor weavers', zh: '港湾镇与低沼的织工' },
+      story: { en: 'Skeins of dyed wool in two pouches, one for each guild hall on the return leg.', zh: '两袋染色毛线分装两个邮包，返程途中各送一座会馆。' },
+      thanks: { en: '“Both halls dyed their looms the same deep teal. A matching set, from the sky.”', zh: '“两座会馆把织机都染成了同样的深青色。像是一对从天上送来的礼物。”' } },
+    { title: { en: 'The Grand Ledger', zh: '大环线总账' }, from: { en: 'Aurora Post Headquarters', zh: '极光邮政总局' }, to: { en: 'Every island postmaster', zh: '各岛邮政所长' },
+      story: { en: 'The season’s route tallies, stamped and signed by the whole night shift.', zh: '本季度的航路统计，由整个夜班盖章签字。' },
+      thanks: { en: '“Seven gates, one storm, and a perfect ledger. The coast has never been closer.”', zh: '“七道光环、一片风暴，还有一本完美的账册。海岸从未如此紧密。”' } },
+    { title: { en: 'The First Dawn Post', zh: '破晓第一班邮' }, from: { en: 'Havenport Dawn Watch', zh: '港湾镇破晓守望队' }, to: { en: 'Frosthollow School', zh: '霜谷学校' },
+      story: { en: 'The first letter of the new day: news, a timetable, and a pressed sunrise petal.', zh: '新一天的第一封信：近况、一张时刻表，还有一片压平的晨光花瓣。' },
+      thanks: { en: '“You beat the sun to Frosthollow. The children cheered the plane in.”', zh: '“你比太阳更早抵达霜谷。孩子们欢呼着迎接飞机。”' } },
+    { title: { en: 'The Cascade Confession', zh: '涌动链上的告白' }, from: { en: 'A shy lighthouse apprentice', zh: '腼腆的灯塔学徒' }, to: { en: 'The Drift Atoll baker', zh: '浮冰环礁的面包师' },
+      story: { en: 'Written by aurora light while the whole sky burned green and violet over the gates.', zh: '是在整片天空被光环染成绿紫时，借着极光写下的。' },
+      thanks: { en: '“The answer is yes. And yes, she said yes under the same lights.”', zh: '“答案是愿意。对，她也在同一片极光下说了愿意。”' } }
+  ];
+
   // ---- Hangar refits (single-purchase upgrades) ----
   D.UPGRADES = [
     { id: 'tanks', cost: 420, name: { en: 'Long-Range Tanks', zh: '远程油箱' },

@@ -27,7 +27,7 @@
     const params = new URLSearchParams(window.location.search);
     const langParam = params.get('lang');
     G.shot = params.get('shot');
-    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map'].indexOf(G.shot) < 0) G.shot = null;
+    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map', 'school', 'letters'].indexOf(G.shot) < 0) G.shot = null;
     G.noSave = !!G.shot;
     AP.DBG = params.get('dbg') || '';
     resize();
@@ -107,6 +107,11 @@
     else if (id === 'feats') { G.state = 'feats'; AP.Audio.blip('click'); }
     else if (id === 'map') { G.state = 'map'; AP.Audio.blip('click'); }
     else if (id.indexOf('node:') === 0) selectContract(parseInt(id.slice(5), 10));
+    else if (id === 'school') { G.state = 'school'; AP.Audio.blip('click'); }
+    else if (id === 'letters') { G.state = 'letters'; AP.Audio.blip('click'); }
+    else if (id === 'free') { AP.Audio.blip('ok'); AP.Mission.startFree(G); }
+    else if (id.indexOf('lesson:') === 0) { AP.Audio.blip('ok'); AP.Mission.startLesson(G, id.slice(7)); }
+    else if (id.indexOf('lessonsel:') === 0) { G.profile.schoolSel = parseInt(id.slice(10), 10); AP.Audio.blip('click'); }
     else if (id === 'back') { gotoTitle(); AP.Audio.blip('click'); }
     else if (id.indexOf('buy:') === 0) buyUpgrade(id.slice(4));
     else if (id === 'fuel-') adjustFuel(-10);
@@ -143,12 +148,24 @@
         else if (code === 'KeyH') G.onAction('hangar');
         else if (code === 'KeyT') G.onAction('feats');
         else if (code === 'KeyM') G.onAction('map');
+        else if (code === 'KeyF') G.onAction('school');
         break;
       case 'hangar':
         if (code === 'KeyH') gotoTitle(); else if (code === 'ArrowLeft') adjustFuel(-10); else if (code === 'ArrowRight') adjustFuel(10);
         break;
       case 'feats':
         if (code === 'KeyT') gotoTitle();
+        break;
+      case 'school': {
+        const nL = D.LESSONS.length, ssel = G.profile.schoolSel || 0;
+        if (code === 'KeyF') gotoTitle();
+        else if (code === 'ArrowUp') { G.profile.schoolSel = (ssel + nL - 1) % nL; AP.Audio.blip('click'); }
+        else if (code === 'ArrowDown') { G.profile.schoolSel = (ssel + 1) % nL; AP.Audio.blip('click'); }
+        else if (code === 'Enter') { AP.Audio.blip('ok'); AP.Mission.startLesson(G, D.LESSONS[ssel].id); }
+        break;
+      }
+      case 'letters':
+        if (code === 'KeyB') gotoTitle();
         break;
       case 'map':
         if (code === 'KeyM') gotoTitle();
@@ -164,6 +181,7 @@
         else if (code === 'KeyF') AP.Flight.toggleFlaps(G.flight);
         else if (code === 'KeyG') AP.Flight.toggleGear(G.flight);
         else if (code === 'KeyM') G.bigMap = !G.bigMap;
+        else if (code === 'KeyR') { if (G.mission && G.mission.free) { AP.Mission.toggleFreeRival(G); AP.Audio.blip('click'); } }
         else if (code === 'KeyV') { if (AP.Mission.divert(G)) AP.Audio.blip('warn'); }
         // Space in the air queues a mail drop; on the ground it is only the held takeoff assist (never a drop)
         else if (code === 'Space') { if (G.flight && !G.flight.onGround && !G.flight.crashed) G.dropRequested = true; }
@@ -185,7 +203,7 @@
   function onEscape() {
     if (G.state === 'flight') { G.state = 'paused'; }
     else if (G.state === 'paused') { G.state = 'flight'; }
-    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'debrief') gotoTitle();
+    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'school' || G.state === 'letters' || G.state === 'debrief') gotoTitle();
   }
   function bindInput() {
     window.addEventListener('keydown', e => {
@@ -298,7 +316,7 @@
   }
   function updateCamera(dt) {
     const st = G.state;
-    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map') G.cam = camTitle();
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters') G.cam = camTitle();
     else if (st === 'debrief') G.cam = camDebriefBg();
     else if (st === 'paused') { if (!G.cam) G.cam = camChase(G.flight, 0); }
     else {
@@ -325,10 +343,10 @@
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
     if (st === 'debrief') scene.surge = 0.92;
-    else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map') scene.surge = G.mission ? 1.0 : 0.5;
+    else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters') scene.surge = G.mission ? 1.0 : 0.5;
     else if (G.mission) { scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl; scene.dawn = G.contract && G.contract.dawn ? 1 : 0; }
     if (st === 'debrief' || !f) return scene;
-    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map') {
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters') {
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
       scene.plane = planeVisual(f, 0.5 + 0.08 * Math.sin(G.time * 0.8), true);
       scene.plane.trails = null;
@@ -376,6 +394,10 @@
     } else if (kind === 'map') {
       // bonus preview (?shot=map): campaign chart with a partly completed profile
       AP.Mission.stageTitle(G); G.state = 'map'; G.profile.unlocked = 11; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision']; G.profile.selected = 5; G.profile.money = 1240; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper'];
+    } else if (kind === 'school') {
+      AP.Mission.stageTitle(G); G.state = 'school'; G.profile.lessons = ['takeoff', 'gates']; G.profile.schoolSel = 1; G.profile.money = 1240;
+    } else if (kind === 'letters') {
+      AP.Mission.stageTitle(G); G.state = 'letters'; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision', 'polar-dawn'];
     } else if (kind === 'cockpit') {
       // bonus staged scene (?shot=cockpit): chase-flight staging seen from the pilot's seat with the gauge panel
       AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'cockpit'; G.camRig = null; G.lookYaw = 0; G.lookPitch = 0; G.shotStaged = true;
@@ -444,6 +466,8 @@
     else if (st === 'hangar') AP.Screens.drawHangar(ctx, G);
     else if (st === 'feats') AP.Screens.drawFeats(ctx, G);
     else if (st === 'map') AP.Screens.drawCampaign(ctx, G);
+    else if (st === 'school') AP.Screens.drawSchool(ctx, G);
+    else if (st === 'letters') AP.Screens.drawLetters(ctx, G, false);
     else if (st === 'flight' || st === 'paused') { AP.HUD.draw(ctx, G); if (st === 'paused') AP.Screens.drawPause(ctx, G); }
     else if (st === 'debrief') AP.Screens.drawDebrief(ctx, G);
     const reg = st === 'flight' ? null : AP.UI.press(AP.UI.hx, AP.UI.hy);

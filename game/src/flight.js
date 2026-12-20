@@ -166,19 +166,19 @@
       state.fuel = 0; state.throttle = 0;
       if (!state.ev.flameout) { state.ev.flameout = true; state.bingo = true; }
     }
-    const burning = state.fuel > 0;
+    const burning = state.fuel > 0 && !env.free; // free-flight sandbox: no fuel burn, bingo or overheat damage
     if (burning) {
       const burn = (0.024 + 0.17 * Math.pow(state.throttle, 1.4)) / state.capacity * dt;
       const used = Math.min(state.fuel, burn);
       state.fuel -= used; state.fuelUsed += used;
     }
-    if (!state.bingo && state.fuel <= D.BINGO_PCT) { state.bingo = true; state.ev.bingo = true; }
+    if (!env.free && !state.bingo && state.fuel <= D.BINGO_PCT) { state.bingo = true; state.ev.bingo = true; }
     const tempTarget = 46 + 62 * state.throttle * (state.engineUp ? 0.94 : 1);
     state.engineTemp += (tempTarget - state.engineTemp) * (1 - Math.exp(-dt * 0.075));
-    const over = state.engineTemp > 104;
+    const over = !env.free && state.engineTemp > 104;
     if (over && !state.overheat) { state.ev.overheat = true; }
     state.overheat = over;
-    if (over) state.damage = Math.min(100, state.damage + 0.35 * dt);
+    if (over && !env.free) state.damage = Math.min(100, state.damage + 0.35 * dt);
 
     // ---- wing icing: builds inside the storm front, sheds below 110 m AGL (faster with de-ice boots) ----
     const prevIce = state.ice;

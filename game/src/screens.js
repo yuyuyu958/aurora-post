@@ -114,7 +114,7 @@
     });
     ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fillRect(px + 18, py + 226, pw2 - 36, 1);
     // contract list (window of 5 around selection)
-    const vis = 5, start = U.clamp(sel - 2, 0, Math.max(0, n - vis)), rowH = 46, gap = 6, ly0 = py + 236;
+    const vis = 5, start = U.clamp(sel - 2, 0, Math.max(0, n - vis)), rowH = 43, gap = 5, ly0 = py + 234;
     for (let k = 0; k < vis; k++) {
       const i = start + k; if (i >= n) break;
       const ci = D.CONTRACTS[i], y = ly0 + k * (rowH + gap), isSel = i === sel, ok = AP.Mission.unlocked(p, i), dn = AP.Mission.contractDone(p, ci);
@@ -128,21 +128,23 @@
         UI.rrect(ctx, px + 12, y, pw2 - 24, rowH, 8); ctx.fillStyle = hov ? 'rgba(24,36,84,0.82)' : 'rgba(11,17,46,0.66)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.09)'; ctx.lineWidth = 1; ctx.stroke();
       }
       const dim = !ok;
-      UI.text(ctx, String(i + 1).padStart(2, '0'), px + 26, y + 28, FONT(700, 14), dim ? 'rgba(255,179,71,0.45)' : C.amber, 'left');
-      UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 250, FONT(700, 16)), px + 54, y + 21, FONT(700, 16), dim ? 'rgba(247,239,226,0.5)' : C.cream, 'left');
-      UI.text(ctx, L('type.' + ci.type), px + 54, y + 37, FONT(700, 9.5), dim ? 'rgba(77,240,207,0.45)' : C.teal, 'left');
-      UI.text(ctx, U.comma(ci.pay) + ' c', px + pw2 - 26, y + 21, FONT(700, 15), dim ? 'rgba(255,217,138,0.45)' : C.amberHi, 'right');
+      UI.text(ctx, String(i + 1).padStart(2, '0'), px + 26, y + 26, FONT(700, 13.5), dim ? 'rgba(255,179,71,0.45)' : C.amber, 'left');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 250, FONT(700, 15.5)), px + 54, y + 19, FONT(700, 15.5), dim ? 'rgba(247,239,226,0.5)' : C.cream, 'left');
+      UI.text(ctx, L('type.' + ci.type), px + 54, y + 34, FONT(700, 9.2), dim ? 'rgba(77,240,207,0.45)' : C.teal, 'left');
+      UI.text(ctx, U.comma(ci.pay) + ' c', px + pw2 - 26, y + 19, FONT(700, 14.5), dim ? 'rgba(255,217,138,0.45)' : C.amberHi, 'right');
       const st = !ok ? L('locked') : dn ? '✓ ' + L('done') : isSel ? (AP.lang === 'zh' ? '已选中' : 'SELECTED') : (AP.lang === 'zh' ? '可执行' : 'READY');
-      UI.text(ctx, st, px + pw2 - 26, y + 37, FONT(700, 9.5), !ok ? C.red : dn ? C.teal : isSel ? C.cream : C.dim, 'right');
+      UI.text(ctx, st, px + pw2 - 26, y + 34, FONT(700, 9.2), !ok ? C.red : dn ? C.teal : isSel ? C.cream : C.dim, 'right');
     }
     // scroll hint
     UI.text(ctx, (start > 0 ? '▲ ' : '') + (start + vis < n ? '▼' : ''), px + pw2 - 24, ly0 + vis * (rowH + gap) + 8, FONT(700, 11), C.dim, 'right');
-    // action buttons
-    const by = py + 536, bh = 42;
-    UI.button(ctx, 'fly', px + 12, by, 168, bh, L('fly'), { kind: 'primary', fs: 15, disabled: !unlocked });
-    UI.button(ctx, 'hangar', px + 188, by, 92, bh, L('hangar'), { fs: 11.5 });
-    UI.button(ctx, 'feats', px + 288, by, 92, bh, L('feats'), { fs: 11.5 });
-    UI.button(ctx, 'map', px + 388, by, 100, bh, L('mapBtn'), { fs: 11.5 });
+    // action buttons: primary row (Fly / School / Free Flight) + quiet secondary row (Hangar / Feats / Map)
+    const by1 = py + 506, by2 = py + 544, bh = 31;
+    UI.button(ctx, 'fly', px + 14, by1, 200, bh, L('fly'), { kind: 'primary', fs: 14, disabled: !unlocked });
+    UI.button(ctx, 'school', px + 222, by1, 126, bh, L('schoolBtn'), { fs: 11.5 });
+    UI.button(ctx, 'free', px + 356, by1, 130, bh, L('freeBtn'), { fs: 11.5 });
+    UI.button(ctx, 'hangar', px + 14, by2, 150, bh, L('hangar'), { fs: 11.5 });
+    UI.button(ctx, 'feats', px + 175, by2, 150, bh, L('feats'), { fs: 11.5 });
+    UI.button(ctx, 'map', px + 336, by2, 150, bh, L('mapBtn'), { fs: 11.5 });
     S.controlsStrip(ctx, g);
   };
 
@@ -330,7 +332,89 @@
       UI.bar(ctx, x + 12, y + ch - 15, cw - 78, 6, prg, un ? C.teal : prg > 0 ? C.amber : 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.08)');
       UI.text(ctx, lbl, x + cw - 12, y + ch - 9, FONT(700, 9.2, 'm'), un ? C.teal : prg > 0 ? C.amberHi : C.dim, 'right');
     });
-    UI.button(ctx, 'back', 142, 606, 330, 44, L('ft.back'), { fs: 14 });
+    UI.button(ctx, 'back', 142, 606, 250, 44, L('ft.back'), { fs: 13 });
+    UI.button(ctx, 'letters', 402, 606, 210, 44, L('lettersBtn') + ' (' + p.done.length + '/' + D.CONTRACTS.length + ')', { fs: 12 });
+  };
+
+  // ---------------- FLIGHT SCHOOL (F key / title button): lesson list with saved pass stamps ----------------
+  S.drawSchool = function (ctx, g) {
+    const p = g.profile, t = g.time, sel = U.clamp(p.schoolSel || 0, 0, D.LESSONS.length - 1), doneN = D.LESSONS.filter(l => p.lessons.indexOf(l.id) >= 0).length;
+    ctx.fillStyle = 'rgba(4,7,20,0.78)'; ctx.fillRect(0, 0, 1280, 720);
+    UI.panel(ctx, 150, 40, 980, 640, { r: 16, tick: true, lw: 1.5 });
+    UI.emblem(ctx, 184, 82, 17);
+    UI.text(ctx, L('ls.title'), 210, 90, FONT(700, 25), C.amber, 'left');
+    UI.text(ctx, L('ls.sub', { n: doneN, t: D.LESSONS.length }), 1096, 86, FONT(700, 13), C.teal, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(172, 108, 936, 1);
+    D.LESSONS.forEach((l, i) => {
+      const y = 124 + i * 92, passed = p.lessons.indexOf(l.id) >= 0, isSel = i === sel, hov = (g.mouse && g.mouse.y >= y && g.mouse.y <= y + 82 && g.mouse.x >= 172 && g.mouse.x <= 1108);
+      UI.hot.push({ id: 'lessonsel:' + i, x: 172, y, w: 760, h: 82 });
+      UI.panel(ctx, 172, y, 760, 82, { r: 10, stroke: isSel ? C.teal : passed ? 'rgba(77,240,207,0.35)' : hov ? 'rgba(255,179,71,0.5)' : 'rgba(255,179,71,0.22)', top: isSel ? 'rgba(16,52,62,0.9)' : 'rgba(13,20,52,0.82)', bot: 'rgba(8,12,34,0.9)' });
+      if (isSel) { ctx.fillStyle = C.teal; ctx.fillRect(172, y + 8, 3, 66); }
+      // lesson index medallion
+      ctx.beginPath(); ctx.arc(202, y + 40, 19, 0, 6.2832); ctx.fillStyle = passed ? C.teal : 'rgba(70,44,14,0.75)'; ctx.fill();
+      ctx.strokeStyle = passed ? C.teal : C.amber; ctx.lineWidth = 1.5; ctx.stroke();
+      UI.text(ctx, passed ? '✓' : String(i + 1), 202, y + 46, FONT(700, 18), passed ? '#062028' : C.amberHi, 'center');
+      UI.text(ctx, AP.D(l.name), 234, y + 28, FONT(700, 17), C.cream, 'left');
+      UI.wrap(ctx, AP.D(l.desc), 234, y + 44, 480, FONT(600, 11.4, 'b'), 'rgba(205,216,238,0.86)', 14, 2);
+      // step checklist preview
+      UI.text(ctx, l.steps.length + ' ' + L('ls.steps'), 732, y + 28, FONT(700, 10), C.teal, 'right');
+      UI.text(ctx, '+' + l.reward + ' c', 732, y + 47, FONT(700, 14), C.amberHi, 'right');
+      UI.button(ctx, 'lesson:' + l.id, 780, y + 20, 136, 42, passed ? L('ls.again') : L('ls.start'), { fs: 13, kind: isSel ? 'primary' : 'ghost' });
+    });
+    // right column: selected lesson detail card
+    const dx = 952, dy = 124, dw = 160;
+    UI.panel(ctx, dx, dy, dw, 402, { r: 11 });
+    const l = D.LESSONS[sel], passed = p.lessons.indexOf(l.id) >= 0;
+    UI.text(ctx, l.name.en ? AP.D(l.name) : '', dx + 14, dy + 28, FONT(700, 13), C.amber, 'left');
+    UI.text(ctx, L('ls.checklist'), dx + 14, dy + 62, FONT(700, 10), C.teal, 'left');
+    l.steps.forEach((st, k) => UI.wrap(ctx, '□ ' + L(st.key), dx + 14, dy + 80 + k * 42, dw - 28, FONT(600, 10.2, 'b'), 'rgba(225,232,246,0.86)', 12.5, 2));
+    UI.text(ctx, L('ls.reward'), dx + 14, dy + 236, FONT(700, 10), C.teal, 'left');
+    UI.text(ctx, '+' + l.reward + ' c', dx + dw - 14, dy + 238, FONT(700, 17), C.amberHi, 'right');
+    UI.text(ctx, passed ? '★ ' + L('ls.passed') : L('ls.notYet'), dx + 14, dy + 268, FONT(700, 11), passed ? C.teal : C.dim, 'left');
+    UI.text(ctx, L('ls.hint'), dx + 14, dy + 300, FONT(700, 10), C.amber, 'left');
+    UI.wrap(ctx, L('ls.instr'), dx + 14, dy + 316, dw - 28, FONT(600, 10, 'b'), 'rgba(190,202,228,0.82)', 12.5, 5);
+    if (passed) {
+      // pass stamp
+      ctx.save(); ctx.translate(dx + dw / 2, dy + 440); ctx.rotate(-0.09); ctx.globalAlpha = 0.92;
+      UI.rrect(ctx, -62, -20, 124, 40, 7); ctx.fillStyle = 'rgba(16,70,74,0.8)'; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 2.2; ctx.stroke();
+      UI.rrect(ctx, -57, -15, 114, 30, 5); ctx.lineWidth = 1; ctx.stroke();
+      UI.text(ctx, '★ ' + L('ls.passed') + ' ★', 0, -1, FONT(700, 12), C.teal, 'center'); ctx.restore();
+    }
+    UI.button(ctx, 'back', 172, 604, 300, 44, L('ls.back'), { fs: 13.5 });
+    UI.button(ctx, 'free', 486, 604, 230, 44, L('freeBtn'), { fs: 13 });
+    UI.text(ctx, L('ls.keys'), 732, 631, FONT(600, 11), C.dim, 'left');
+  };
+
+  // ---------------- LETTERS ALBUM: collected letters from delivered contracts ----------------
+  S.drawLetters = function (ctx, g) {
+    const p = g.profile, doneIds = p.done || [], got = D.CONTRACTS.filter(c => doneIds.indexOf(c.id) >= 0).length, t = g.time;
+    ctx.fillStyle = 'rgba(4,7,20,0.78)'; ctx.fillRect(0, 0, 1280, 720);
+    UI.panel(ctx, 56, 26, 1168, 668, { r: 16, tick: true, lw: 1.5 });
+    UI.emblem(ctx, 88, 62, 17);
+    UI.text(ctx, L('lt.title'), 114, 70, FONT(700, 25), C.amber, 'left');
+    UI.text(ctx, L('lt.sub', { n: got, t: D.CONTRACTS.length }), 1196, 66, FONT(700, 12.5), C.teal, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(78, 88, 1124, 1);
+    const cw = 360, ch = 126, gx = 16, gy = 12, x0 = 80, y0 = 104;
+    D.CONTRACTS.forEach((c, i) => {
+      const col = i % 3, row = Math.floor(i / 3), x = x0 + col * (cw + gx), y = y0 + row * (ch + gy), lt = D.LETTERS[i], has = doneIds.indexOf(c.id) >= 0;
+      UI.rrect(ctx, x, y, cw, ch, 10); ctx.fillStyle = has ? 'rgba(20,26,52,0.94)' : 'rgba(10,14,34,0.78)'; ctx.fill();
+      ctx.strokeStyle = has ? 'rgba(255,179,71,0.45)' : 'rgba(255,255,255,0.08)'; ctx.lineWidth = has ? 1.4 : 1; ctx.stroke();
+      // wax seal emblem
+      ctx.beginPath(); ctx.arc(x + 26, y + 26, 13, 0, 6.2832); ctx.fillStyle = has ? '#b3261e' : 'rgba(80,84,104,0.5)'; ctx.fill();
+      ctx.strokeStyle = has ? 'rgba(255,200,180,0.55)' : 'rgba(160,170,195,0.3)'; ctx.lineWidth = 1.4; ctx.stroke();
+      UI.text(ctx, has ? '✉' : '?', x + 26, y + 31, FONT(700, 13), has ? '#ffe6dc' : 'rgba(200,206,224,0.5)', 'center');
+      if (has) {
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.title), cw - 70, FONT(700, 13.5)), x + 48, y + 24, FONT(700, 13.5), C.amberHi, 'left');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.from) + ' → ' + AP.D(lt.to), cw - 24, FONT(600, 9.6)), x + 14, y + 46, FONT(600, 9.6), C.teal, 'left');
+        UI.wrap(ctx, AP.D(lt.story), x + 14, y + 60, cw - 28, FONT(600, 10, 'b'), 'rgba(220,228,244,0.86)', 12, 2);
+        UI.wrap(ctx, AP.D(lt.thanks), x + 14, y + 86, cw - 28, FONT(600, 9.8, 'b'), 'rgba(255,214,160,0.86)', 11.8, 2);
+      } else {
+        UI.text(ctx, L('lt.locked'), x + 48, y + 16, FONT(700, 13.5), 'rgba(200,208,230,0.55)', 'left');
+        UI.text(ctx, String(i + 1).padStart(2, '0') + ' · ' + L('type.' + c.type), x + 48, y + 34, FONT(700, 9.6), 'rgba(77,240,207,0.5)', 'left');
+        UI.wrap(ctx, L('lt.lockedHint', { name: AP.D(c.name) }), x + 14, y + 60, cw - 28, FONT(600, 10, 'b'), 'rgba(170,182,208,0.62)', 12.5, 3);
+      }
+    });
+    UI.button(ctx, 'back', 80, 634, 260, 42, L('lt.back'), { fs: 13 });
   };
 
   // ---------------- CAMPAIGN MAP (title button / M key) ----------------
@@ -430,14 +514,24 @@
     for (let k = 0; k < 5; k++) { UI.rrect(ctx, ix + 26 + k * 30, fy0 + 28, 24, 7, 3); ctx.fillStyle = k < fc.lvl ? fc.col : 'rgba(255,255,255,0.10)'; ctx.fill(); }
     UI.text(ctx, L(fc.key), ix + 178, fy0 + 36, FONT(700, 9.2), fc.col, 'right');
     UI.wrap(ctx, L(fc.key + 'Hint'), ix + 26, fy0 + 54, iw - 52, FONT(600, 10.2, 'b'), 'rgba(200,212,236,0.8)', 12.5, 2);
+    // carried letter brief (wax seal + title + sender → recipient)
+    const ltC = D.LETTERS[sel];
+    if (ltC) {
+      ctx.beginPath(); ctx.arc(ix + 28, iy + 398, 10, 0, 6.2832); ctx.fillStyle = dn ? '#b3261e' : 'rgba(80,84,104,0.55)'; ctx.fill();
+      ctx.strokeStyle = dn ? 'rgba(255,205,185,0.55)' : 'rgba(160,170,195,0.3)'; ctx.lineWidth = 1.2; ctx.stroke();
+      UI.text(ctx, dn ? '✉' : '·', ix + 28, iy + 402, FONT(700, 10), '#ffe8de', 'center');
+      UI.text(ctx, L('lt.carried') + ' · ' + UI.ellipsis(ctx, AP.D(ltC.title), 190, FONT(700, 10)), ix + 46, iy + 395, FONT(700, 10), dn ? C.amberHi : C.cream, 'left');
+      UI.wrap(ctx, AP.D(ltC.from) + ' → ' + AP.D(ltC.to), ix + 46, iy + 408, iw - 62, FONT(600, 9.4, 'b'), 'rgba(190,202,228,0.82)', 11.5, 2);
+    }
     // cleared stamp
-    if (dn) UI.text(ctx, '★★★ ' + L('cm.done'), ix + iw / 2, iy + 424, FONT(700, 14), C.teal, 'center');
-    else if (!ok) UI.text(ctx, L('cm.locked'), ix + iw / 2, iy + 424, FONT(700, 11.5), C.red, 'center');
-    else UI.text(ctx, L('cm.enterHint'), ix + iw / 2, iy + 424, FONT(600, 11.5), C.dim, 'center');
+    if (dn) UI.text(ctx, '★★★ ' + L('cm.done'), ix + iw / 2, iy + 474, FONT(700, 14), C.teal, 'center');
+    else if (!ok) UI.text(ctx, L('cm.locked'), ix + iw / 2, iy + 474, FONT(700, 11.5), C.red, 'center');
+    else UI.text(ctx, L('cm.enterHint'), ix + iw / 2, iy + 474, FONT(600, 11.5), C.dim, 'center');
     // --- bottom bar ---
     UI.button(ctx, 'back', 76, 614, 210, 44, L('cm.back'), { fs: 13 });
     UI.button(ctx, 'fly', 298, 614, 232, 44, L('fly'), { kind: 'primary', fs: 14.5, disabled: !ok });
-    UI.text(ctx, L('cm.keys'), 550, 641, FONT(600, 11.5), C.dim, 'left');
+    UI.text(ctx, L('cm.keys'), 550, 641, FONT(600, 11), C.dim, 'left');
+    UI.button(ctx, 'letters', 972, 614, 220, 44, L('lettersBtn') + ' (' + doneN + '/' + n + ')', { fs: 12 });
   };
 
   // ---------------- PAUSE ----------------
@@ -635,15 +729,30 @@
         UI.text(ctx, pt[1] + '/' + pt[2], 820, yy, FONT(700, parts.length > 5 ? 11 : 11.5), C.cream, 'right');
       });
     }
-    UI.panel(ctx, 468, 414, 370, 198, { r: 11 });
-    UI.text(ctx, L('db.events'), 486, 438, FONT(700, 13), C.amber, 'left');
+    UI.panel(ctx, 468, 414, 370, 160, { r: 11 });
+    UI.text(ctx, L('db.events'), 486, 437, FONT(700, 13), C.amber, 'left');
     const evs = r.events.slice(0, 8), evCol = { info: C.amberHi, good: C.teal, warn: C.amber, bad: C.red };
     evs.forEach((e, i) => {
-      const yy = 459 + i * 19.2, col = evCol[e.type] || C.cream;
-      ctx.beginPath(); ctx.arc(491, yy - 4, 3.1, 0, 6.2832); ctx.fillStyle = col; ctx.fill();
-      UI.text(ctx, U.fmtTime(e.t), 500, yy, FONT(700, 11.2, 'm'), C.teal, 'left');
-      UI.text(ctx, UI.ellipsis(ctx, L(e.key, e.args), 288, FONT(600, 11.6, 'b')), 548, yy, FONT(600, 11.6, 'b'), col === C.red ? '#ffc9c2' : C.cream, 'left');
+      const yy = 454 + i * 15.4, col = evCol[e.type] || C.cream;
+      ctx.beginPath(); ctx.arc(491, yy - 3.5, 2.9, 0, 6.2832); ctx.fillStyle = col; ctx.fill();
+      UI.text(ctx, U.fmtTime(e.t), 500, yy, FONT(700, 10.4, 'm'), C.teal, 'left');
+      UI.text(ctx, UI.ellipsis(ctx, L(e.key, e.args), 290, FONT(600, 10.8, 'b')), 548, yy, FONT(600, 10.8, 'b'), col === C.red ? '#ffc9c2' : C.cream, 'left');
     });
+    // delivered letter strip: wax seal + letter title + sender → recipient + a short thank-you line
+    if (r.letter) {
+      const lt = r.letter, delivered = r.landed && !r.crashed;
+      UI.panel(ctx, 468, 580, 370, 32, { r: 9, stroke: delivered ? 'rgba(255,179,71,0.45)' : 'rgba(255,255,255,0.12)' });
+      ctx.beginPath(); ctx.arc(486, 596, 11, 0, 6.2832); ctx.fillStyle = delivered ? '#b3261e' : 'rgba(80,84,104,0.55)'; ctx.fill();
+      ctx.strokeStyle = delivered ? 'rgba(255,205,185,0.6)' : 'rgba(160,170,195,0.35)'; ctx.lineWidth = 1.3; ctx.stroke();
+      UI.text(ctx, delivered ? '✉' : '·', 486, 600.5, FONT(700, 11), '#ffe8de', 'center');
+      if (delivered) {
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.title), 190, FONT(700, 11.2)), 503, 592, FONT(700, 11.2), C.amberHi, 'left');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.from) + ' → ' + AP.D(lt.to), 160, FONT(600, 8.2)), 828, 592, FONT(600, 8.2), C.dim, 'right');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(lt.thanks), 324, FONT(600, 9, 'b')), 503, 605, FONT(600, 9, 'b'), 'rgba(232,238,250,0.88)', 'left');
+      } else {
+        UI.text(ctx, L('lt.undelivered') + ' · ' + AP.D(lt.title), 503, 596, FONT(600, 10.5), C.dim, 'left');
+      }
+    }
     // ---- col 3: pay ledger + feats ----
     UI.panel(ctx, 850, 72, 406, 338, { r: 11 });
     UI.text(ctx, L('db.pay'), 868, 96, FONT(700, 13), C.amber, 'left');
