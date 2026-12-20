@@ -97,6 +97,15 @@
       UI.text(ctx, prTxt, pbx + pbw / 2, 352.6, FONT(700, 10.5), C.amberHi, 'center');
       if (canPr) UI.hot.push({ id: 'prestige:ask', x: pbx, y: 334, w: pbw, h: 28 });
     }
+    // story chapter card: current chapter brief, completed-chapter outro, or finale epilogue (never blocks any route)
+    if (AP.Mission.chapterCardFor) {
+      const card = AP.Mission.chapterCardFor(p), cw = 234, cx0 = 52, cy0 = 376;
+      UI.rrect(ctx, cx0, cy0, cw, 108, 10); ctx.fillStyle = 'rgba(8,13,38,0.78)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.42)'; ctx.lineWidth = 1.1; ctx.stroke();
+      const head = card.mode === 'epilogue' ? '✦ ' + L('ch.epilogue') : card.mode === 'outro' ? '✓ ' + L('ch.outro') + ' · ' + card.idx + 1 + '/' + D.CHAPTERS.length : L('ch.card', { n: card.idx + 1, t: D.CHAPTERS.length });
+      UI.text(ctx, head, cx0 + 10, cy0 + 15, FONT(700, 8.6), C.amberHi, 'left');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(card.def.name), 100, FONT(700, 8.2)), cx0 + cw - 10, cy0 + 15, FONT(700, 8.2), C.teal, 'right');
+      UI.wrap(ctx, card.text, cx0 + 10, cy0 + 29, cw - 20, FONT(600, 8.3, 'b'), 'rgba(225,232,246,0.88)', 10.6, 6);
+    }
     // call to action
     const breathe = 0.72 + 0.28 * Math.sin(t * 3.2);
     ctx.save(); ctx.globalAlpha = breathe;
@@ -697,6 +706,18 @@
     UI.text(ctx, L('lb.title'), 170, 80, FONT(700, 25), C.amber, 'left');
     UI.text(ctx, L('lb.sub'), 1136, 76, FONT(700, 12), C.teal, 'right');
     ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(132, 96, 1016, 1);
+    // story chapter completion stamps: five circular seals across the logbook header
+    if (AP.Mission.chapterDone) {
+      const cx0 = 404, step = 76, cyS = 60, rS = 14, curCh = AP.Mission.currentChapterIdx(p);
+      D.CHAPTERS.forEach((ch, i) => {
+        const cx = cx0 + i * step, doneC = AP.Mission.chapterDone(p, i), curC = !doneC && i === curCh;
+        ctx.beginPath(); ctx.arc(cx, cyS, rS, 0, 6.2832); ctx.fillStyle = doneC ? 'rgba(98,60,10,0.92)' : 'rgba(8,13,38,0.74)'; ctx.fill();
+        ctx.strokeStyle = doneC ? C.amberHi : curC ? C.teal : 'rgba(160,175,205,0.42)'; ctx.lineWidth = doneC ? 2 : curC ? 1.7 : 1.1; ctx.stroke();
+        if (doneC) { ctx.beginPath(); ctx.arc(cx, cyS, rS - 3.6, 0, 6.2832); ctx.strokeStyle = 'rgba(255,214,150,0.55)'; ctx.lineWidth = 1; ctx.stroke(); UI.text(ctx, '★', cx, cyS + 3.6, FONT(700, 11), C.amberHi, 'center'); }
+        else UI.text(ctx, String(i + 1), cx, cyS + 3.8, FONT(700, 11), curC ? C.teal : C.dim, 'center');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(ch.short), 68, FONT(700, 6.4)), cx, cyS + 25, FONT(700, 6.4), doneC ? C.amberHi : curC ? C.teal : C.dim, 'center');
+      });
+    }
     // left: rank + grading breakdown + records
     UI.panel(ctx, 132, 110, 372, 486, { r: 12 });
     UI.text(ctx, L('ft.rank'), 154, 138, FONT(700, 11), C.teal, 'left');
@@ -1023,7 +1044,7 @@
     // ---- header ----
     UI.emblem(ctx, 42, 36, 18);
     UI.spaced(ctx, L('db.title'), 72, 33, FONT(700, 25), C.amber, 1.6, 'left');
-    const subTxt = L('db.sub') + '  ·  ' + AP.D(c.name) + (r.diverted ? '  ·  ' + L('db.diverted') : '');
+    const subTxt = L('db.sub') + '  ·  ' + AP.D(c.name) + (r.chapter ? '  ·  ' + L('ch.tag', { n: r.chapter.n, t: r.chapter.of, name: AP.D(D.CHAPTERS[r.chapter.idx].name) }) : '') + (r.diverted ? '  ·  ' + L('db.diverted') : '');
     UI.text(ctx, subTxt, 73, 52, FONT(700, 12), C.teal, 'left');
     const from = AP.Mission.apById(r.route.fromId), to = r.destAp || AP.Mission.apById(r.route.toId);
     UI.text(ctx, L('db.summary', { from: AP.D(from.name).toUpperCase(), to: AP.D(to.name).toUpperCase() }) + '  ·  RWY ' + to.rwyNum, 1256, 30, FONT(700, 14.5), C.cream, 'right');
@@ -1126,6 +1147,7 @@
     }
     UI.panel(ctx, 468, 414, 370, 160, { r: 11 });
     UI.text(ctx, L('db.events'), 486, 437, FONT(700, 13), C.amber, 'left');
+    if (r.chapter && r.chapter.justCompleted) UI.text(ctx, '★ ' + L('ch.outro') + ' ' + r.chapter.n + '/' + r.chapter.of, 820, 437, FONT(700, 10.2), C.amberHi, 'right');
     const evs = r.events.slice(0, 8), evCol = { info: C.amberHi, good: C.teal, warn: C.amber, bad: C.red };
     evs.forEach((e, i) => {
       const yy = 454 + i * 15.4, col = evCol[e.type] || C.cream;

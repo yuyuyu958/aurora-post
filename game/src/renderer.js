@@ -1025,6 +1025,52 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         for (let j = 0; j < 4; j++) sp('soft', p.x + (j - 1.5) * 1.6, gy + 1.6 + k * 3.2, p.z + ((j % 2) ? 1 : -1) * 1.2, 3.2 + k * 5.5, 0.92, 0.94, 1.0, (1 - k) * 0.42, 0);
       }
     }
+    // ---- ground crew & taxi operations: marshallers with wands, follow-me truck lights, chase arrows, A+ chocks/ribbon ----
+    if (scene.groundOps) {
+      const ops = scene.groundOps;
+      ops.crews.forEach(cr => {
+        const x = cr.x, z = cr.z, gy = cr.y !== undefined ? cr.y : AP.Terrain.groundAt(x, z), cyc = t * 2.9 + (cr.phase || 0) * 2.1;
+        sp('soft', x, gy + 2.4, z, 8 * (cr.sc || 1), 0.98, 0.62, 0.14, 0.96, 0);
+        sp('glow', x, gy + 5.0, z, 3.8 * (cr.sc || 1), 1.0, 0.94, 0.84, 0.96, 0);
+        sp('mark', x - 0.95, gy + 0.7, z, 3.0 * (cr.sc || 1), 0.05, 0.06, 0.09, 0.95, 0); sp('mark', x + 0.95, gy + 0.7, z, 3.0 * (cr.sc || 1), 0.05, 0.06, 0.09, 0.95, 0);
+        for (let sgn = -1; sgn <= 1; sgn += 2) {
+          const sw = Math.sin(cyc + (sgn > 0 ? Math.PI : 0)) * 1.9, lift = 1.7 + Math.abs(Math.sin(cyc * 0.5 + sgn)) * 2.2;
+          const wx = x + sgn * (2.5 + Math.cos(cyc) * 0.9), wz = z + sgn * 0.4, wy = gy + 3.2 + lift + sw * 0.7;
+          sp('glow', wx, wy, wz, 6.8 * (cr.sc || 1), 1.0, 0.55, 0.10, 0.97, 0);
+          sp('glow', wx - sgn * 0.6, wy - 0.5, wz, 4.4 * (cr.sc || 1), 1.0, 0.86, 0.42, 0.86, 0);
+          sp('soft', wx, wy, wz, 12 * (cr.sc || 1), 1.0, 0.5, 0.12, 0.30, 0);
+        }
+      });
+      ops.trucks.forEach((tr, ti) => {
+        const bob = Math.sin(t * 1.7 + ti) * 0.6, gy = tr.y !== undefined ? tr.y : AP.Terrain.groundAt(tr.x, tr.z);
+        sp('soft', tr.x, gy + 2.3, tr.z, 8.8 * (tr.sc || 1), 0.96, 0.80, 0.22, 0.96, 0);
+        sp('mark', tr.x, gy + 4.5, tr.z, 4.0 * (tr.sc || 1), 0.06, 0.07, 0.12, 0.92, 0);
+        sp('glow', tr.x, gy + 5.1 + bob, tr.z, 5.4 * (tr.sc || 1), 1.0, 0.72, 0.14, 0.65 + 0.34 * Math.sin(t * 9 + ti), 0);
+        for (let sgn = -1; sgn <= 1; sgn += 2) sp('glow', tr.x + tr.dirx * 5.2 + tr.dirz * sgn * 2.3, gy + 2.1, tr.z + tr.dirz * 5.2 - tr.dirx * sgn * 2.3, 4.8 * (tr.sc || 1), 1.0, 0.98, 0.86, 0.92, 0);
+        sp('glow', tr.x - tr.dirx * 4.6 + tr.dirz * 2.1, gy + 2.1, tr.z - tr.dirz * 4.6 - tr.dirx * 2.1, 3.8 * (tr.sc || 1), 1.0, 0.18, 0.12, 0.85, 0);
+      });
+      ops.arrows.forEach(ar => {
+        const gy = AP.Terrain.groundAt(ar.x, ar.z) + 0.9, ch = Math.sin(t * 3.6 - ar.ph * 0.9) * 0.5 + 0.5;
+        const dxf = Math.sin(ar.ang), dzf = -Math.cos(ar.ang), dxr = Math.cos(ar.ang), dzr = Math.sin(ar.ang);
+        for (let k = -1; k <= 1; k++) {
+          const ax = ar.x + dxf * k * 2.5 + dxr * Math.abs(k) * 2.0, az = ar.z + dzf * k * 2.5 + dzr * Math.abs(k) * 2.0;
+          sp('glow', ax, gy, az, (4.8 + ch * 2.2) * (ar.sc || 1), 1.0, 0.72, 0.16, 0.35 + 0.6 * ch, 0);
+        }
+      });
+      if (ops.ceremony) {
+        const ce = ops.ceremony, csc = ce.sc || 1, gy = ce.y !== undefined ? ce.y : AP.Terrain.groundAt(ce.x, ce.z), ang = ce.ang || 0, fx = Math.sin(ang), fz = -Math.cos(ang), rx = Math.cos(ang), rz = Math.sin(ang);
+        for (let k = -3; k <= 3; k++) {
+          const kk = k / 3, px = ce.x + rx * kk * 11 + fx * 2.2, pz = ce.z + rz * kk * 11 + fz * 2.2, droop = (1 - kk * kk) * 0.7;
+          sp('glow', px, gy + 2.8 - droop, pz, 4.8 * csc, 1.0, 0.20 + 0.45 * (1 - Math.abs(kk)), 0.24, 0.94, 0); sp('soft', px, gy + 2.8 - droop, pz, 9.0 * csc, 1.0, 0.24, 0.28, 0.34, 0);
+        }
+        for (let sgn = -1; sgn <= 1; sgn += 2) {
+          const cx = ce.x + rx * sgn * 5.5 + fx * 2.2, cz = ce.z + rz * sgn * 5.5 + fz * 2.2;
+          sp('soft', cx, gy + 2.5, cz, 6.5 * csc, 1.0, 0.44, 0.08, 0.97, 0); sp('glow', cx, gy + 4.8, cz, 4.2 * csc, 1.0, 0.72, 0.24, 0.88, 0);
+          sp('soft', cx + fx * 4.8 + rx * 1.4, gy + 1.2, cz + fz * 4.8 + rz * 1.4, 5.8 * csc, 0.92, 0.74, 0.18, 0.96, 0);
+        }
+        for (let k = 0; k < 5; k++) { const ph = (t * 1.7 + k * 1.9) % 5; if (ph < 2) sp('glow', ce.x + rx * (k - 2) * 2.6, gy + 4.2 + ph * 2.2, ce.z + rz * (k - 2) * 2.6, 3.6 * csc, 1.0, 0.9, 0.5, (1 - ph / 2) * 0.9, 0); }
+      }
+    }
     // ---- wildlife & sea life: breaching whales, seal colonies, puffin flocks, reindeer on ice (cheap animated sprites) ----
     (D.WILDLIFE || []).forEach((w, wi) => {
       w.sites.forEach((site, si) => {

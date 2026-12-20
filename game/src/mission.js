@@ -260,6 +260,32 @@
     return { ok: true, step: 3, done: 'landing', next: null, pattern: A.pattern };
   };
 
+  // Story chapters: non-blocking 5-chapter arc over the contracts & letters; chapter completion stamps live in the logbook.
+  MS.chapterFor = function (contractIdx) {
+    for (let i = 0; i < D.CHAPTERS.length; i++) { const ch = D.CHAPTERS[i]; if (ch.contracts.indexOf(contractIdx) >= 0) return { idx: i, def: ch, first: ch.contracts[0] === contractIdx, last: ch.contracts[ch.contracts.length - 1] === contractIdx }; }
+    return { idx: 0, def: D.CHAPTERS[0], first: false, last: false };
+  };
+  MS.chapterDone = function (p, i) { const ch = D.CHAPTERS[i]; return !!ch && ch.contracts.every(k => (p.done || []).indexOf(D.CONTRACTS[k].id) >= 0); };
+  MS.currentChapterIdx = function (p) { for (let i = 0; i < D.CHAPTERS.length; i++) if (!MS.chapterDone(p, i)) return i; return D.CHAPTERS.length - 1; };
+  MS.allChaptersDone = function (p) { return D.CHAPTERS.every((ch, i) => MS.chapterDone(p, i)); };
+  MS.chapterCardFor = function (p) {
+    if (MS.allChaptersDone(p)) return { mode: 'epilogue', idx: D.CHAPTERS.length - 1, def: D.CHAPTERS[D.CHAPTERS.length - 1], text: AP.D(D.EPILOGUE) };
+    const ci = MS.currentChapterIdx(p), ch = D.CHAPTERS[ci], doneN = ch.contracts.filter(k => (p.done || []).indexOf(D.CONTRACTS[k].id) >= 0).length;
+    if (ci > 0 && doneN === 0) { const prev = D.CHAPTERS[ci - 1]; return { mode: 'outro', idx: ci - 1, def: prev, text: AP.D(prev.outro) }; }
+    return { mode: 'intro', idx: ci, def: ch, text: AP.D(ch.intro) };
+  };
+  // Cockpit instruments+ helper: outside air temperature, altimeter setting, fuel flow and turn coordinator rates from the live flight state.
+  MS.auxInstruments = function (g, f) {
+    const dateStr = (g && g.daily && g.daily.date) || MS.todayStr(), s = MS.seasonFor(dateStr).id;
+    const baseOat = s === 'winter' ? -4 : s === 'thaw' ? 3 : 8;
+    const oat = Math.round(baseOat - (f.y || 0) * 0.0065);
+    const stormOff = f.inStorm ? -8 * U.clamp(f.inStorm, 0, 1) : 0;
+    const baro = Math.round(1013 + (s === 'winter' ? 4 : s === 'thaw' ? 0 : -3) + stormOff);
+    const fuelFlow = f.fuel > 0 ? Math.round((8 + 24 * (f.throttle || 0) + 3 * U.clamp(((f.engineTemp || 46) - 46) / 62, 0, 1)) * 10) / 10 : 0;
+    const turn = U.clamp((f.yawRate || 0) * 0.55 + (f.roll || 0) * 0.55, -1, 1);
+    return { season: s, oat, baro, fuelFlow, turn, pitchDeg: Math.round((f.pitch || 0) * 57.2958), bankDeg: Math.round((f.roll || 0) * 57.2958) };
+  };
+
   // Export summary text for the debrief copy button (localized; clipboard write itself is guarded in main.js).
   MS.summaryText = function (G) {
     const r = G && G.report; if (!r) return '';
@@ -863,6 +889,7 @@
         MS.event(M, bt ? 'good' : 'info', bt ? 'ev.rivalWin' : 'ev.rivalLose', { t: U.fmtTimeT(gapS) });
       }
       if (ap && ap.id !== M.destAp.id) M.landedOther = true;
+      if (td && td.grade === 'A+' && ap && !td.iceStrip && !M.staged) G.ceremony = { apId: ap.id, t: M.time };
       if (td && td.iceStrip && ap) {
         const rescue = MS.rescueEligible(G, M, f, c);
         M.flags.iceLanded = true; M.flags.rescueLanding = rescue;
@@ -972,6 +999,7 @@
     const M = G.mission, f = G.flight, c = G.contract, p = G.profile;
     if (M.phase === 'done' && G.report) return G.report;
     M.phase = 'done'; MS.ensureSettings(p);
+    const chInfo = MS.chapterFor(G.contractIdx), chWasDone = MS.chapterDone(p, chInfo.idx);
     const stormThreads = M.cellState ? (M.cellState.threads || 0) : 0;
     const crashed = !!f.crashed, td = f.touchdown, landed = !!f.landed;
     const totalGates = M.totalGates, ringsHit = M.ringsHit, cleanGates = ringsHit === totalGates && M.missCount === 0;
@@ -1144,6 +1172,8 @@
     for (let j = 0; j < totalG && next.length < 3; j++) if (next.indexOf(j) < 0 && j !== G.contractIdx) next.push(j);
     // dest airport name for the header
     const destAp = M.destAp || MS.apById(c.to);
+    const chNowDone = MS.chapterDone(p, chInfo.idx);
+    if (!chWasDone && chNowDone) MS.event(M, 'good', 'ev.chapterDone', { n: chInfo.idx + 1, name: AP.D(chInfo.def.name) });
     const report = {
       contractIdx: G.contractIdx, c, time: M.time, par: c.par, grade, score, pts, max: maxPts, td,
       events: M.events.slice(), samples: M.samples.slice(), route: { items: M.items, fromId: c.from, toId: destAp.id, destId: destAp.id, diverted },
@@ -1164,6 +1194,7 @@
       townId: destTown, townGain: repGain, townTotal: townAfter, townTier: repTierNew.index, townTierUp: repTierNew.index > repTierOld.index,
       skySeen: skySeenIds, skyCount: skyN0, replayHead: 0, prestige: p.prestige || 0, prestigeMul: pMul,
       atc: { readbacks: atcDoneN, pattern: atcPattern }, spotted: wildIds, atcPattern: atcPattern,
+      chapter: { idx: chInfo.idx, n: chInfo.idx + 1, of: D.CHAPTERS.length, complete: chNowDone, justCompleted: !chWasDone && chNowDone, first: chInfo.first, last: chInfo.last, finale: chInfo.last && chInfo.idx === D.CHAPTERS.length - 1, epilogue: chNowDone && chInfo.idx === D.CHAPTERS.length - 1 },
       maintCost: crashed ? 0 : maintOut, hotT: Math.round(M.hotT || 0), coldT: Math.round(M.coldT || 0), peakEngineT: Math.round(M.peakEngineT || 0), carbHeat: !!f.carbHeat,
       daily: (G.daily && G.daily.idx === G.contractIdx) ? { date: G.daily.date, seed: G.daily.seed, idx: G.daily.idx } : null,
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
@@ -1349,6 +1380,7 @@
       seasonId: 'winter', festivalId: null, side: null, maintCost: 12, hotT: 0, coldT: 0, peakEngineT: 86, carbHeat: false,
       townId: 'kestrel', townGain: 3, townTotal: 12, townTier: 2, townTierUp: false, skySeen: [], skyCount: 0,
       prestige: 1, prestigeMul: 1.15, atc: { readbacks: 4, pattern: true }, atcPattern: true, spotted: ['whale', 'puffins'],
+      chapter: { idx: 0, n: 1, of: D.CHAPTERS.length, complete: false, justCompleted: false, first: true, last: false, finale: false, epilogue: false },
       pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) {

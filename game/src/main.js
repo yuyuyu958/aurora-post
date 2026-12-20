@@ -61,7 +61,7 @@
 
   // ---------------- State transitions & actions ----------------
   function gotoTitle() {
-    G.state = 'title'; G.bigMap = false; G.photo = false; G.daily = AP.Mission.dailyFor(AP.Mission.todayStr()); G.lookYaw = 0; G.lookPitch = 0; G.fxOverride = null;
+    G.state = 'title'; G.bigMap = false; G.photo = false; G.ceremony = null; G.daily = AP.Mission.dailyFor(AP.Mission.todayStr()); G.lookYaw = 0; G.lookPitch = 0; G.fxOverride = null;
     G.profile.selected = U.clamp(G.profile.selected, 0, D.CONTRACTS.length - 1);
     AP.Mission.stageTitle(G);
     G.state = 'title';
@@ -77,7 +77,7 @@
     startContract(idx);
   }
   function startContract(idx) {
-    G.fxOverride = null; G.shotStaged = false; G.viewMode = 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.bigMap = false; G.camRig = null; G.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
+    G.fxOverride = null; G.shotStaged = false; G.ceremony = null; G.viewMode = 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.bigMap = false; G.camRig = null; G.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
     G.photo = false;
     AP.Mission.startSortie(G, idx, { events: true }); // seeded emergency events armed for live sorties
     AP.Audio.blip('ok');
@@ -451,6 +451,44 @@
     };
     return pl;
   }
+  // Ground crew & taxi operations: marshallers with wands, follow-me truck lights, taxi guidance arrows and A+ chocks/ribbon party.
+  function groundOpsFor(st, g, scene) {
+    const ops = { crews: [], trucks: [], arrows: [], ceremony: null };
+    const addAirport = (ap, isArrival) => {
+      if (!ap) return null;
+      const u = isArrival ? 26 : -ap.len * 0.16, off = ap.wid * 0.5 + (isArrival ? 5 : 8), scA = isArrival ? 0.6 : 0.45;
+      const bx = (isArrival ? ap.thrX : ap.x) + ap.dirx * u + ap.rx * off, bz = (isArrival ? ap.thrZ : ap.z) + ap.dirz * u + ap.rz * off;
+      ops.crews.push({ x: bx, z: bz, y: ap.elev, phase: isArrival ? 0.9 : 0.3, sc: scA });
+      const tx = isArrival ? ap.thrX + ap.dirx * 34 + ap.rx * (ap.wid * 0.5 + 25) : ap.x - ap.dirx * (ap.len * 0.28) + ap.rx * (ap.wid * 0.5 + 19);
+      const tz = isArrival ? ap.thrZ + ap.dirz * 34 + ap.rz * (ap.wid * 0.5 + 25) : ap.z - ap.dirz * (ap.len * 0.28) + ap.rz * (ap.wid * 0.5 + 19);
+      ops.trucks.push({ x: tx, z: tz, y: ap.elev, dirx: ap.dirx, dirz: ap.dirz, phase: isArrival ? 0.5 : 0.1, sc: scA * 0.9 });
+      for (let k = 0; k < 8; k++) {
+        const au = isArrival ? -74 + k * 14 : -ap.len * 0.46 + k * ap.len * 0.13, av = isArrival ? ap.wid * 0.5 + 11 : ap.wid * 0.5 + 12;
+        ops.arrows.push({ x: (isArrival ? ap.thrX : ap.x) + ap.dirx * au + ap.rx * av, z: (isArrival ? ap.thrZ : ap.z) + ap.dirz * au + ap.rz * av, ang: Math.atan2(ap.dirx, -ap.dirz), ph: k, sc: scA * 0.95 });
+      }
+      if (isArrival) ops.ceremony = { x: bx + ap.rx * 9, z: bz + ap.rz * 9, y: ap.elev, ang: Math.atan2(ap.dirx, -ap.dirz), sc: 0.6 };
+      return { id: ap.id };
+    };
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook' || st === 'league') {
+      const f0 = g.flight;
+      if (f0) {
+        const fx = Math.sin(f0.yaw), fz = -Math.cos(f0.yaw), rx0 = Math.cos(f0.yaw), rz0 = Math.sin(f0.yaw), at = (du, dv) => ({ x: f0.x + fx * du + rx0 * dv, z: f0.z + fz * du + rz0 * dv });
+        const mp = at(11, -3), tp = at(26, -10);
+        ops.crews.push({ x: mp.x, z: mp.z, y: AP.Terrain.groundAt(mp.x, mp.z), phase: 0.35, sc: 0.13 });
+        ops.trucks.push({ x: tp.x, z: tp.z, y: AP.Terrain.groundAt(tp.x, tp.z), dirx: fx, dirz: fz, phase: 0.2, sc: 0.14 });
+        for (let k = 0; k < 6; k++) { const q = at(14 + k * 5.5, -5 + k * 1.7); ops.arrows.push({ x: q.x, z: q.z, ang: Math.atan2(fx, -fz), ph: k + 1.4, sc: 0.15 }); }
+      } else addAirport(AP.Mission.apById('haven'), false);
+    }
+    else if ((st === 'flight' || st === 'paused') && g.contract) {
+      const dep = AP.Mission.apById(g.contract.from), arr = g.mission && g.mission.destAp ? g.mission.destAp : AP.Mission.apById(g.contract.to);
+      addAirport(dep, false);
+      const arrOut = addAirport(arr, true);
+      const stagedLanding = g.shotStaged && g.stageKind === 'landing';
+      const liveCeremony = g.ceremony && arrOut && g.ceremony.apId === arr.id && !g.mission.staged;
+      if (!stagedLanding && !liveCeremony) ops.ceremony = null;
+    }
+    return ops;
+  }
   function buildScene(dt) {
     const st = G.state, f = G.flight;
     const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, thermals: D.THERMALS || [], skyEvent: null, livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
@@ -459,6 +497,7 @@
     // date-driven season: deep winter / midwinter thaw / spring light (snow, ice floes, aurora gain, town lanterns)
     const seasDate = (G.daily && G.daily.date) || AP.Mission.todayStr();
     scene.seasonCfg = AP.Mission.seasonFor(seasDate); scene.season = scene.seasonCfg.id;
+    if (st !== 'debrief') scene.groundOps = groundOpsFor(st, G, scene);
     // timed night sky event (corona / moonbow / meteor shower / satellite train) for the live flight view & staged flight
     if ((st === 'flight' || st === 'paused') && G.mission && G.contract && !(G.shotStaged && G.stageKind === 'landing')) {
       const ske = AP.Mission.skyEventAt ? AP.Mission.skyEventAt(G.mission.time, G.contractIdx, G.contract.par) : null;

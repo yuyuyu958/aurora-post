@@ -421,6 +421,26 @@
     { id: 'reindeer', name: { en: 'Reindeer on Ice', zh: '冰上驯鹿' }, r: 170, maxAgl: 190, sites: [{ x: -2860, z: 2960 }, { x: 3260, z: 2680 }, { x: 250, z: -820 }] }
   ];
 
+  // ---- 5-chapter story arc tying the 13 contracts & letters together (non-blocking: chapters never gate routes) ----
+  D.CHAPTERS = [
+    { id: 'night-mail', short: { en: 'The Night Mail', zh: '夜航邮路' }, name: { en: 'The Night Mail', zh: '夜航邮路' }, contracts: [0, 1, 2],
+      intro: { en: 'Havenport swears in a new night postman. Three first errands over the bay — a mail run to Kestrel, a medicine pouch for Lowmoor and a fish crate for Drift Atoll — show you the coast after dark.', zh: '港湾镇迎来一位新的夜航邮差。海湾上的三趟初任——送往红隼礁的邮件、低沼的药品包与浮冰环礁的鲜鱼——带你认识入夜后的海岸。' },
+      outro: { en: 'Three routes flown and the harbour lamps already know your engine note. Word of the new night postman is spreading along the quays.', zh: '三趟航线飞完，港口的灯火已经熟悉了你的引擎声。夜航邮差的名号正在码头间传开。' } },
+    { id: 'coast-lines', short: { en: 'Coast Lines', zh: '海岸航线' }, name: { en: 'Coast Lines', zh: '海岸航线' }, contracts: [3, 4, 5],
+      intro: { en: 'The islands depend on a steady circuit. Thread the aurora gates, push a storm-front express through to Frosthollow and set the twin-prop down on the snowbound Skarn shelf.', zh: '群岛仰赖一条稳定的航线。穿过极光之门，把风暴快件送进霜谷，并将双发邮机稳稳降落在积雪的斯卡恩台地。' },
+      outro: { en: 'Storm or shelf, the circuit holds. The lighthouse keepers have started leaving a lamp burning for your return leg.', zh: '无论风暴还是雪台，环线始终畅通。灯塔看守人开始为你的归航留一盏灯。' } },
+    { id: 'long-watch', short: { en: 'The Long Watch', zh: '漫长守望' }, name: { en: 'The Long Watch', zh: '漫长守望' }, contracts: [6, 7, 8],
+      intro: { en: 'Fuel gauges get honest on the long legs. Watch the bingo needle over open water, carry the night-owl charter across a live front and land two pouches on the mark at Havenport.', zh: '长航段最考验油表。盯着开阔水域上的油量告警，顶着活风暴完成夜枭包机，并在港湾镇把两个邮包精准投下。' },
+      outro: { en: 'You flew the watch to the last drop of fuel and the last lit window. The coast sleeps easier when your engines hum overhead.', zh: '你守着漫漫长夜，直到最后一滴燃油与最后一扇亮窗。当你的引擎在头顶低鸣，海岸睡得更安稳。' } },
+    { id: 'racing-dawn', short: { en: 'Racing Dawn', zh: '追逐黎明' }, name: { en: 'Racing Dawn', zh: '追逐黎明' }, contracts: [9, 10, 11],
+      intro: { en: 'The season turns toward first light. Sweep the grand circuit, outrun the dawn deadline to Havenport and keep the sky locked at surge peak through the Aurora Cascade.', zh: '季节转向破晓。飞越大环线，赶在黎明截止前冲回港湾镇，并在极光奔涌中让天空始终停留在峰值。' },
+      outro: { en: 'You beat the sun home and the aurora answered. Only one appointment remains — the one they name after the crown of the sky.', zh: '你抢在太阳前回家，极光也为你回应。只剩最后一个约定——那个以天空之冠命名的任务。' } },
+    { id: 'aurora-crown', short: { en: 'Aurora Crown', zh: '极光之冠' }, name: { en: 'Aurora Crown', zh: '极光之冠' }, contracts: [12],
+      intro: { en: 'The finale: a locked surge, a storm front and drifting cells, two mail drops and a graded landing at Havenport with VESPER on your wing. Carry the crown home.', zh: '终章：锁定涌动的极光、风暴锋面与漂移单体、两次空投，以及在港湾镇与暮星号并肩的评级着陆。把王冠带回家。' },
+      outro: { en: 'The Aurora Crown is delivered. Havenport hangs its lanterns high and the whole coast signs the flight recorder.', zh: '极光之冠已送达。港湾镇高挂灯火，整条海岸在飞行记录仪上签下名字。' } }
+  ];
+  D.EPILOGUE = { en: 'EPILOGUE · The night mail flies on. Thirteen letters are home, five chapters are stamped in the logbook, and somewhere beyond the breakwater a new postman is learning the harbour lights. Your plane rests under the aurora with fresh chocks and a ribbon on the nose — until the next clear night.', zh: '尾声 · 夜航邮路仍在继续。十三封信已送达，五枚章节印章盖进日志，防波堤外的某个地方，新的邮差正学着辨认港口灯火。你的飞机停在极光下，轮挡崭新、机头系着红绸——直到下一个晴朗的夜晚。' };
+
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----
   D.STAGE = {
     flight: { x: 1520, z: 680, y: 140, hdg: 36, speed: 64, throttle: 0.6, fuel: 72, temp: 84, time: 168, roll: -0.06, pitch: 0.025 },

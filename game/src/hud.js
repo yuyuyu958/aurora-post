@@ -302,6 +302,7 @@
     const skeH = (AP.Mission.skyEventAt && g.contract && !(g.shotStaged && g.stageKind === 'landing') && !M.free && !M.lesson) ? AP.Mission.skyEventAt(M.time, g.contractIdx, g.contract.par) : null;
     if (skeH) HUD.skyChip(ctx, g, M, f, skeH);
     if (M.atc) HUD.atcChip(ctx, g, M, f);
+    if (g.viewMode !== 'cockpit') HUD.horizonChip(ctx, g, f, M);
     // ---------- flight-school checklist, pass stamp & free-flight hint ----------
     if (g.lesson) HUD.lessonPanel(ctx, g, M, f);
     if (M.free && !M.bigMap) {
@@ -716,6 +717,21 @@
     UI.text(ctx, Math.round(mor) + '%', x + w - 10, y + 76, AP.font(700, 9.2, 'm'), mc, 'right');
   };
 
+  // Mini artificial-horizon chip in chase / orbit views: live sky-ground window, aircraft tick and pitch/bank readouts.
+  HUD.horizonChip = function (ctx, g, f, M) {
+    const au = AP.Mission.auxInstruments ? AP.Mission.auxInstruments(g, f) : { pitchDeg: 0, bankDeg: 0 };
+    const x = 1004, y = 110, w = 122, h = 24;
+    UI.rrect(ctx, x, y, w, h, 8); ctx.fillStyle = 'rgba(6,12,30,0.86)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.save(); UI.rrect(ctx, x + 4, y + 4, 40, 16, 4); ctx.clip();
+    ctx.translate(x + 24, y + 12); ctx.rotate(-(f.roll || 0)); ctx.translate(0, U.clamp(f.pitch || 0, -1, 1) * 26);
+    ctx.fillStyle = '#2a6ab0'; ctx.fillRect(-42, -42, 84, 42); ctx.fillStyle = '#6b4320'; ctx.fillRect(-42, 0, 84, 42);
+    ctx.strokeStyle = '#ffe2a8'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(-42, 0); ctx.lineTo(42, 0); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = C.amber; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x + 13, y + 12); ctx.lineTo(x + 18, y + 12); ctx.moveTo(x + 30, y + 12); ctx.lineTo(x + 35, y + 12); ctx.stroke();
+    UI.rrect(ctx, x + 4, y + 4, 40, 16, 4); ctx.strokeStyle = 'rgba(255,179,71,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    UI.text(ctx, L('hud.pitch') + ' ' + (au.pitchDeg >= 0 ? '+' : '−') + Math.abs(au.pitchDeg) + '°', x + 49, y + 10.5, AP.font(700, 7.2, 'm'), C.cream, 'left');
+    UI.text(ctx, L('hud.bank') + ' ' + (au.bankDeg >= 0 ? '+' : '−') + Math.abs(au.bankDeg) + '°', x + 49, y + 20, AP.font(700, 7.2, 'm'), C.teal, 'left');
+  };
+
   // Tower ATC clearance chip: current clearance awaiting Y readback (taxi -> takeoff -> approach -> landing) or CLEARED 4/4.
   HUD.atcChip = function (ctx, g, M, f) {
     const A = M.atc, step = A.step; let txt, col, border;
@@ -1077,13 +1093,39 @@
     ticks(cx, 10, R - 8, R - 2);
     needle(cx, -Math.PI * 0.75 + U.sat(oilP / 100) * Math.PI * 1.5, R - 12, lowOil ? C.red : coldEng ? '#9fe8ff' : C.teal);
     UI.text(ctx, String(Math.round(oilP)), cx, cy + 24, AP.font(700, 14), lowOil ? C.red : C.cream, 'center');
-    // right side: annunciator chips + carb heat lamp
-    const bx = x + w - 134;
-    chips.slice(0, 5).forEach((ch, i) => {
-      const yy = y + 16 + i * 20;
-      UI.text(ctx, ch.k, bx, yy, AP.font(700, 9.8), C.teal, 'left'); UI.text(ctx, ch.v, bx + 126, yy, AP.font(700, 11.8), ch.col, 'right');
+    // compact annunciator strip along the top edge (GEAR / FLAP / ICE / DMG / BRK / CARB)
+    let sx0 = x + 22;
+    chips.slice(0, 5).forEach(ch => {
+      UI.text(ctx, ch.k, sx0, y + 16, AP.font(700, 7.4), C.teal, 'left'); sx0 += UI.tw(ctx, ch.k, AP.font(700, 7.4)) + 3;
+      UI.text(ctx, ch.v, sx0, y + 16, AP.font(700, 8.2), ch.col, 'left'); sx0 += UI.tw(ctx, ch.v, AP.font(700, 8.2)) + 12;
     });
-    UI.text(ctx, L('hud.carb'), bx, y + 116, AP.font(700, 9.8), C.teal, 'left'); UI.text(ctx, f.carbHeat ? L('hud.on') : L('hud.off'), bx + 126, y + 116, AP.font(700, 11.8), f.carbHeat ? C.amberHi : coldEng ? '#9fe8ff' : C.dim, 'right');
+    UI.text(ctx, L('hud.carb'), sx0, y + 16, AP.font(700, 7.4), C.teal, 'left'); sx0 += UI.tw(ctx, L('hud.carb'), AP.font(700, 7.4)) + 3;
+    UI.text(ctx, f.carbHeat ? L('hud.on') : L('hud.off'), sx0, y + 16, AP.font(700, 8.2), f.carbHeat ? C.amberHi : coldEng ? '#9fe8ff' : C.dim, 'left');
+    // auxiliary instruments 2×2: turn coordinator, fuel flow, outside air temperature, altimeter setting
+    const au = AP.Mission.auxInstruments ? AP.Mission.auxInstruments(g, f) : { turn: 0, fuelFlow: 0, oat: 0, baro: 1013 };
+    const mini = (mx, my, lab, val, frac, col, kind) => {
+      const R2 = 18;
+      ctx.beginPath(); ctx.arc(mx, my, R2 + 2.5, 0, 6.2832); ctx.fillStyle = '#0b0f1f'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.5)'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(mx, my, R2, 0, 6.2832); ctx.fillStyle = '#070b18'; ctx.fill();
+      if (kind === 'turn') {
+        ctx.save(); ctx.translate(mx, my); ctx.rotate(-au.turn * 0.5); ctx.strokeStyle = C.amberHi; ctx.lineWidth = 2.1; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-11, 1); ctx.lineTo(-4, 1); ctx.lineTo(0, -2.6); ctx.lineTo(4, 1); ctx.lineTo(11, 1); ctx.stroke(); ctx.restore();
+        ctx.strokeStyle = 'rgba(247,239,226,0.4)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(mx, my + 6.2, 8.6, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+        ctx.beginPath(); ctx.arc(mx + au.turn * 5, my + 9.3, 2.0, 0, 6.2832); ctx.fillStyle = Math.abs(au.turn) > 0.75 ? C.red : C.cream; ctx.fill();
+        UI.text(ctx, String(val), mx, my - 2.2, AP.font(700, 7.2, 'm'), col, 'center');
+      } else {
+        for (let k = 0; k < 7; k++) { const a = -Math.PI * 0.75 + k / 6 * Math.PI * 1.5; ctx.strokeStyle = 'rgba(247,239,226,0.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(mx + Math.cos(a) * (R2 - 1), my + Math.sin(a) * (R2 - 1)); ctx.lineTo(mx + Math.cos(a) * (R2 - 4), my + Math.sin(a) * (R2 - 4)); ctx.stroke(); }
+        const na = -Math.PI * 0.75 + U.sat(frac) * Math.PI * 1.5;
+        ctx.strokeStyle = col; ctx.lineWidth = 1.7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(na) * (R2 - 5), my + Math.sin(na) * (R2 - 5)); ctx.stroke();
+        ctx.beginPath(); ctx.arc(mx, my, 2.3, 0, 6.2832); ctx.fillStyle = C.amber; ctx.fill();
+        UI.text(ctx, String(val), mx, my + 12, AP.font(700, 7.2, 'm'), col, 'center');
+      }
+      UI.text(ctx, lab, mx, my + 26.5, AP.font(700, 6.0), C.teal, 'center');
+    };
+    mini(x + 648, y + 58, L('ck.turn'), (au.turn >= 0 ? 'R' : 'L') + Math.round(Math.abs(au.turn) * 100), 0.5, C.cream, 'turn');
+    mini(x + 716, y + 58, L('ck.flow'), Math.round(au.fuelFlow), au.fuelFlow / 40, C.amberHi, 'dial');
+    mini(x + 648, y + 106, L('ck.oat'), au.oat + '°', (au.oat + 30) / 50, au.oat <= 0 ? '#9fe8ff' : C.amberHi, 'dial');
+    mini(x + 716, y + 106, L('ck.altSet'), au.baro, (au.baro - 980) / 60, au.baro < 1000 ? C.amberHi : C.cream, 'dial');
     ctx.restore();
   };
 
