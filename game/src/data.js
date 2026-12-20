@@ -205,6 +205,7 @@
     { id: 'bingo_land', name: { en: 'Bingo Fuel', zh: '极限油量' }, desc: { en: 'Land safely with 12% fuel or less.', zh: '在燃油不超过 12% 的情况下安全降落。' } },
     { id: 'night_owl', name: { en: 'Night Owl', zh: '夜航常客' }, desc: { en: 'Complete five contracts after dark.', zh: '完成五份夜间邮件合同。' } },
     { id: 'centurion', name: { en: 'Coast Courier', zh: '千里邮差' }, desc: { en: 'Earn 5,000 career credits.', zh: '生涯累计收入达到 5000 积分。' } },
+    { id: 'vesper', name: { en: 'Vesper Slayer', zh: '超越暮星' }, desc: { en: 'Beat the rival ghost mail plane VESPER to touchdown.', zh: '在着陆前击败幽灵邮机“暮星号”。' } },
     { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all twelve contracts of the Aurora Post career.', zh: '完成极光邮政的全部十二份合同。' } }
   ];
   D.RANKS = [

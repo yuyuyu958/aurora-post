@@ -182,6 +182,8 @@
       ctx.restore();
     }
 
+    // ---------- rival ghost race strip (top-right, mirrors the heading ribbon height) ----------
+    if (M.rival) HUD.raceBar(ctx, g, M, f);
     // ---------- left: ALT tape + VS ----------
     UI.panel(ctx, 22, 136, 116, 250, { r: 9 });
     UI.text(ctx, L('hud.alt'), 80, 153, AP.font(700, 11), C.teal, 'center');
@@ -283,9 +285,65 @@
     if (obj.x !== undefined && !f.crashed && obj.kind !== 'rollout' && obj.kind !== 'done' && !(obj.kind === 'land' && landingMode)) {
       HUD.marker3D(ctx, g, obj, hdg);
     }
+    // ---------- emergency banner + aurora whiteout vignette ----------
+    if (M.emg && M.emg.type === 'whiteout' && M.emg.lvl > 0.01) HUD.whiteout(ctx, g, M.emg.lvl);
+    if (M.banner && M.time < M.banner.until) {
+      const bt = L(M.banner.key), bw = UI.tw(ctx, bt, AP.font(700, 14.5)) + 44, bx = 640 - bw / 2, by = 112, bl = U.sat((M.banner.until - M.time) / 0.4);
+      ctx.save(); ctx.globalAlpha = bl;
+      UI.rrect(ctx, bx, by, bw, 32, 16); ctx.fillStyle = 'rgba(52,18,10,0.92)'; ctx.fill(); ctx.strokeStyle = C.red; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx + 18, by + 16, 4, 0, 6.2832); ctx.fillStyle = (Math.sin(t * 14) > 0 ? C.red : C.amberHi); ctx.fill();
+      UI.text(ctx, bt, bx + 30, by + 21, AP.font(700, 14.5), '#ffe4d6', 'left');
+      ctx.restore();
+    }
     // ---------- warnings & hints ----------
     HUD.warnings(ctx, g, obj, landingMode, hdg);
     if (g.bigMap) HUD.bigMap(ctx, g);
+    ctx.restore();
+  };
+
+  // Rival ghost race strip: "RACE · VESPER" with live signed gap and a twin-marker course bar, plus a small
+  // projected VESPER tag over the ghost itself.
+  HUD.raceBar = function (ctx, g, M, f) {
+    const r = M.rival; if (!r) return;
+    const x = 836, y = 64, w = 290, h = 42;
+    UI.panel(ctx, x, y, w, h, { r: 9, lw: 1.1, stroke: 'rgba(158,120,255,0.5)' });
+    ctx.beginPath(); ctx.arc(x + 15, y + 14, 3.2, 0, 6.2832); ctx.fillStyle = 'rgba(170,136,255,0.95)'; ctx.fill();
+    UI.text(ctx, L('race.title'), x + 24, y + 18, AP.font(700, 10.5), '#c9b6ff', 'left');
+    const ahead = r.gapSec >= 0, gapTxt = (ahead ? '+' : '−') + Math.abs(r.gapSec).toFixed(1) + 's';
+    UI.text(ctx, gapTxt, x + w - 12, y + 19, AP.font(700, 14.5), ahead ? C.teal : C.amberHi, 'right');
+    const bx = x + 14, bw = w - 28, by = y + 27;
+    UI.rrect(ctx, bx, by, bw, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill();
+    const pp = U.sat(r.planeArc / Math.max(1, r.total)), rp = U.sat(r.rivalArc / Math.max(1, r.total));
+    // course track with a teal player arrow and a violet VESPER diamond
+    UI.rrect(ctx, bx, by, Math.max(3, bw * Math.min(pp, rp)), 6, 3); ctx.fillStyle = ahead ? 'rgba(77,240,207,0.34)' : 'rgba(170,136,255,0.34)'; ctx.fill();
+    const vx = bx + bw * rp, px = bx + bw * pp;
+    ctx.save(); ctx.translate(vx, by + 3); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#b79cff'; ctx.fillRect(-3.6, -3.6, 7.2, 7.2); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(px + 4.6, by + 3); ctx.lineTo(px - 3.6, by - 2.2); ctx.lineTo(px - 3.6, by + 8.2); ctx.closePath(); ctx.fillStyle = C.teal; ctx.fill();
+    // world-space VESPER tag
+    if (g.cam && g.cam.project && !f.crashed) {
+      const p = g.cam.project(g.cam, r.pos.x, r.pos.y + 4.2, r.pos.z);
+      if (p.ok && p.front && p.x > 150 && p.x < 1130 && p.y > 100 && p.y < 660) {
+        const lbl = L('race.tag'), lw = UI.tw(ctx, lbl, AP.font(700, 10)) + 16;
+        UI.rrect(ctx, p.x - lw / 2, p.y - 20, lw, 18, 9); ctx.fillStyle = 'rgba(24,14,56,0.82)'; ctx.fill(); ctx.strokeStyle = 'rgba(170,136,255,0.8)'; ctx.lineWidth = 1.1; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 4, p.y - 6); ctx.lineTo(p.x + 4, p.y - 6); ctx.closePath(); ctx.fillStyle = '#b79cff'; ctx.fill();
+        UI.text(ctx, lbl, p.x, p.y - 7, AP.font(700, 10), '#d9ccff', 'center');
+      }
+    }
+  };
+
+  // Aurora whiteout overlay: thick pale-teal vignette, drifting scan shimmer and glowing instrument rims.
+  HUD.whiteout = function (ctx, g, lvl) {
+    const a = U.sat(lvl);
+    const rg = ctx.createRadialGradient(640, 320, 120, 640, 360, 720);
+    rg.addColorStop(0, 'rgba(190,246,236,0)'); rg.addColorStop(0.55, 'rgba(180,242,232,' + (0.20 * a).toFixed(3) + ')'); rg.addColorStop(1, 'rgba(214,252,246,' + (0.78 * a).toFixed(3) + ')');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, 1280, 720);
+    ctx.save(); ctx.globalAlpha = 0.10 * a; ctx.strokeStyle = '#d6fff8'; ctx.lineWidth = 1.2;
+    for (let yy = 60 + ((g.time * 90) % 16); yy < 700; yy += 16) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(1280, yy); ctx.stroke(); }
+    ctx.restore();
+    // instruments glow teal through the haze
+    ctx.save(); ctx.shadowColor = C.teal; ctx.shadowBlur = 22 * a; ctx.strokeStyle = 'rgba(170,250,235,' + (0.65 * a).toFixed(3) + ')'; ctx.lineWidth = 2;
+    UI.rrect(ctx, 32, 231, 96, 37, 7); ctx.stroke(); UI.rrect(ctx, 1152, 231, 96, 37, 7); ctx.stroke();
+    if (g.viewMode === 'cockpit') { for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(322 + k * 128, 636, 52, 0, 6.2832); ctx.stroke(); } }
     ctx.restore();
   };
 

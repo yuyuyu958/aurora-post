@@ -139,9 +139,10 @@
     UI.text(ctx, (start > 0 ? '▲ ' : '') + (start + vis < n ? '▼' : ''), px + pw2 - 24, ly0 + vis * (rowH + gap) + 8, FONT(700, 11), C.dim, 'right');
     // action buttons
     const by = py + 536, bh = 42;
-    UI.button(ctx, 'fly', px + 12, by, 222, bh, L('fly'), { kind: 'primary', fs: 15.5, disabled: !unlocked });
-    UI.button(ctx, 'hangar', px + 242, by, 112, bh, L('hangar'), { fs: 13 });
-    UI.button(ctx, 'feats', px + 362, by, 126, bh, L('feats'), { fs: 13 });
+    UI.button(ctx, 'fly', px + 12, by, 168, bh, L('fly'), { kind: 'primary', fs: 15, disabled: !unlocked });
+    UI.button(ctx, 'hangar', px + 188, by, 92, bh, L('hangar'), { fs: 11.5 });
+    UI.button(ctx, 'feats', px + 288, by, 92, bh, L('feats'), { fs: 11.5 });
+    UI.button(ctx, 'map', px + 388, by, 100, bh, L('mapBtn'), { fs: 11.5 });
     S.controlsStrip(ctx, g);
   };
 
@@ -307,16 +308,16 @@
     UI.bar(ctx, 164, 558, 328, 8, totC ? doneN / totC : 0, C.amber);
     // right: feat grid with per-feat progress bars
     UI.text(ctx, L('ft.list'), 544, 146, FONT(700, 11.5), C.teal, 'left');
-    const cw = 190, ch = 148, gx = 12, gy = 10, x0 = 538, y0 = 158;
+    const cw = 190, ch = 108, gx = 12, gy = 9, x0 = 538, y0 = 152;
     const stormTot = D.CONTRACTS.filter(c => c.type === 'storm').length;
     D.FEATS.forEach((f, i) => {
       const col = i % 3, row = Math.floor(i / 3), x = x0 + col * (cw + gx), y = y0 + row * (ch + gy), un = p.feats.indexOf(f.id) >= 0;
       UI.rrect(ctx, x, y, cw, ch, 10); ctx.fillStyle = un ? 'rgba(16,58,70,0.82)' : 'rgba(10,15,40,0.72)'; ctx.fill();
       ctx.strokeStyle = un ? C.teal : 'rgba(255,255,255,0.09)'; ctx.lineWidth = un ? 1.6 : 1; ctx.stroke();
-      ctx.beginPath(); ctx.arc(x + 24, y + 26, 12, 0, 6.2832); ctx.fillStyle = un ? C.teal : 'rgba(120,130,160,0.25)'; ctx.fill();
-      UI.text(ctx, un ? '✓' : '·', x + 24, y + 31, FONT(700, 14), un ? '#062028' : 'rgba(220,226,240,0.5)', 'center');
-      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.name), cw - 24, FONT(700, 15)), x + 12, y + 58, FONT(700, 15), un ? C.amberHi : 'rgba(247,239,226,0.55)', 'left');
-      UI.wrap(ctx, AP.D(f.desc), x + 12, y + 78, cw - 24, FONT(600, 11, 'b'), un ? 'rgba(236,240,250,0.86)' : 'rgba(180,190,215,0.55)', 13.5, 3);
+      ctx.beginPath(); ctx.arc(x + 20, y + 20, 10, 0, 6.2832); ctx.fillStyle = un ? C.teal : 'rgba(120,130,160,0.25)'; ctx.fill();
+      UI.text(ctx, un ? '✓' : '·', x + 20, y + 24, FONT(700, 12), un ? '#062028' : 'rgba(220,226,240,0.5)', 'center');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.name), cw - 46, FONT(700, 14)), x + 36, y + 25, FONT(700, 14), un ? C.amberHi : 'rgba(247,239,226,0.55)', 'left');
+      UI.wrap(ctx, AP.D(f.desc), x + 12, y + 42, cw - 24, FONT(600, 10.2, 'b'), un ? 'rgba(236,240,250,0.86)' : 'rgba(180,190,215,0.55)', 12, 2);
       // progress toward each feat (0..1) + compact counter
       let prg = un ? 1 : 0, lbl = un ? '✓' : '';
       if (f.id === 'first_light' && !un) { prg = p.stats.flights > 0 ? 0.5 : 0; lbl = '0 / 1'; }
@@ -326,10 +327,117 @@
       else if (f.id === 'centurion' && !un) { prg = U.sat((p.stats.pay || 0) / 5000); lbl = U.comma(Math.round(p.stats.pay || 0)) + ' / 5,000 c'; }
       else if (f.id === 'coast_legend' && !un) { prg = totC ? doneN / totC : 0; lbl = doneN + ' / ' + totC; }
       else if (!un) lbl = '0 / 1';
-      UI.bar(ctx, x + 12, y + ch - 14, cw - 76, 6, prg, un ? C.teal : prg > 0 ? C.amber : 'rgba(255,255,255,0.12)');
-      UI.text(ctx, lbl, x + cw - 12, y + ch - 8, FONT(700, 9.2, 'm'), un ? C.teal : prg > 0 ? C.amberHi : C.dim, 'right');
+      UI.bar(ctx, x + 12, y + ch - 15, cw - 78, 6, prg, un ? C.teal : prg > 0 ? C.amber : 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.08)');
+      UI.text(ctx, lbl, x + cw - 12, y + ch - 9, FONT(700, 9.2, 'm'), un ? C.teal : prg > 0 ? C.amberHi : C.dim, 'right');
     });
     UI.button(ctx, 'back', 142, 606, 330, 44, L('ft.back'), { fs: 14 });
+  };
+
+  // ---------------- CAMPAIGN MAP (title button / M key) ----------------
+  // Archipelago chart rendered from the live heightfield (cached), with 12 contract nodes, route curves,
+  // stars for cleared routes, lock states, storm cells, and an aurora forecast / risk-reward brief per node.
+  function campaignForecast(c, i) {
+    if (c.storm) return { lvl: 5, key: 'fc.storm', col: C.red };
+    if (c.surgeLock) return { lvl: 5, key: 'fc.surge', col: '#b79cff' };
+    if (c.dawn) return { lvl: 3, key: 'fc.dawn', col: C.amberHi };
+    const k = i % 3;
+    return k === 0 ? { lvl: 4, key: 'fc.strong', col: C.teal } : k === 1 ? { lvl: 3, key: 'fc.good', col: C.teal } : { lvl: 2, key: 'fc.calm', col: C.dim };
+  }
+  S.drawCampaign = function (ctx, g) {
+    const p = g.profile, sel = U.clamp(p.selected, 0, D.CONTRACTS.length - 1), c = D.CONTRACTS[sel], t = g.time, n = D.CONTRACTS.length;
+    const doneIds = p.done || [], doneN = D.CONTRACTS.filter(x => doneIds.indexOf(x.id) >= 0).length;
+    ctx.fillStyle = 'rgba(4,7,20,0.78)'; ctx.fillRect(0, 0, 1280, 720);
+    UI.panel(ctx, 56, 26, 1168, 668, { r: 16, tick: true, lw: 1.5 });
+    UI.emblem(ctx, 86, 62, 17);
+    UI.text(ctx, L('cm.title'), 112, 70, FONT(700, 25), C.amber, 'left');
+    UI.text(ctx, L('cm.sub', { n: doneN, t: n }), 1196, 66, FONT(700, 12.5), C.teal, 'right');
+    ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(76, 88, 1128, 1);
+    const mx = 76, my = 102, mw = 820, mh = 494;
+    UI.rrect(ctx, mx, my, mw, mh, 12); ctx.fillStyle = 'rgba(6,14,34,0.94)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.3)'; ctx.lineWidth = 1.2; ctx.stroke();
+    // --- cached heightfield chart raster (once per page) ---
+    if (!S._campMap) {
+      const cv = document.createElement('canvas'); cv.width = 164; cv.height = 98; const cc = cv.getContext('2d'), img = cc.createImageData(164, 98), dd = img.data;
+      for (let py = 0; py < 98; py++) for (let px = 0; px < 164; px++) {
+        const wxw = -3700 + (px / 163) * 8700, wzw = -3900 + (py / 97) * 8600, h = AP.Terrain.heightAt(wxw, wzw), o = (py * 164 + px) * 4;
+        let r, gg, b;
+        if (h <= 0.2) { const d = U.sat(-h / 14); r = 10 + d * 6; gg = 24 + d * 14; b = 52 + d * 22; }
+        else if (h < 30) { const k = h / 30; r = 14 + k * 12; gg = 44 + k * 14; b = 40 + k * 10; }
+        else if (h < 78) { const k = (h - 30) / 48; r = 26 + k * 40; gg = 58 + k * 34; b = 50 + k * 36; }
+        else { const k = U.sat((h - 78) / 50); r = 66 + k * 70; gg = 92 + k * 58; b = 86 + k * 86; }
+        dd[o] = r; dd[o + 1] = gg; dd[o + 2] = b; dd[o + 3] = 255;
+      }
+      cc.putImageData(img, 0, 0); S._campMap = cv;
+    }
+    ctx.save(); UI.rrect(ctx, mx + 1, my + 1, mw - 2, mh - 2, 11); ctx.clip();
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(S._campMap, mx, my, mw, mh);
+    const wx = x => mx + (x + 3700) / 8700 * mw, wz = z => my + (z + 3900) / 8600 * mh;
+    // graticule + compass
+    ctx.strokeStyle = 'rgba(160,200,255,0.08)'; ctx.lineWidth = 1;
+    for (let k = 1; k < 8; k++) { ctx.beginPath(); ctx.moveTo(mx + mw * k / 8, my); ctx.lineTo(mx + mw * k / 8, my + mh); ctx.stroke(); }
+    for (let k = 1; k < 5; k++) { ctx.beginPath(); ctx.moveTo(mx, my + mh * k / 5); ctx.lineTo(mx + mw, my + mh * k / 5); ctx.stroke(); }
+    UI.text(ctx, 'N', mx + 22, my + 26, FONT(700, 15), C.amberHi, 'center');
+    ctx.beginPath(); ctx.moveTo(mx + 22, my + 32); ctx.lineTo(mx + 16, my + 44); ctx.lineTo(mx + 28, my + 44); ctx.closePath(); ctx.fillStyle = C.amber; ctx.fill();
+    // storm cells (dashed amber/red rings)
+    D.CONTRACTS.forEach(cc0 => { if (!cc0.storm) return; const sx = wx(cc0.storm.x), sz = wz(cc0.storm.z), sr = cc0.storm.r / 8700 * mw * 1.05; ctx.save(); ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(255,110,90,0.42)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sx, sz, sr, 0, 6.2832); ctx.stroke(); ctx.restore(); });
+    // route curves + nodes
+    const nodes = [];
+    D.CONTRACTS.forEach((ci, i) => {
+      const r = AP.Mission.buildRoute(ci, i), ok = AP.Mission.unlocked(p, i), dn = doneIds.indexOf(ci.id) >= 0, isSel = i === sel;
+      ctx.strokeStyle = isSel ? 'rgba(255,205,120,0.95)' : dn ? 'rgba(77,240,207,0.5)' : ok ? 'rgba(255,179,71,0.34)' : 'rgba(160,170,200,0.16)';
+      ctx.lineWidth = isSel ? 2.4 : 1.3; ctx.beginPath();
+      for (let k = 0; k <= 24; k++) { const q = r.curve(k / 24), px2 = wx(q.x), pz2 = wz(q.z); if (k === 0) ctx.moveTo(px2, pz2); else ctx.lineTo(px2, pz2); }
+      ctx.stroke();
+      const qn = r.curve(0.55); nodes.push({ i, x: wx(qn.x), y: wz(qn.z), ok, dn, isSel, ci });
+    });
+    // airports
+    D.AIRPORTS.forEach(ap => {
+      const ax = wx(ap.x), az = wz(ap.z);
+      ctx.save(); ctx.translate(ax, az); ctx.rotate(Math.PI / 4); ctx.fillStyle = 'rgba(8,14,32,0.9)'; ctx.fillRect(-3.4, -3.4, 6.8, 6.8); ctx.strokeStyle = C.cream; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
+      UI.text(ctx, AP.D(ap.name), ax + 8, az + 3.5, FONT(700, 8.8), 'rgba(235,240,250,0.72)', 'left');
+    });
+    // nodes (drawn above routes/labels)
+    nodes.forEach(nd => {
+      UI.hot.push({ id: 'node:' + nd.i, x: nd.x - 16, y: nd.y - 16, w: 32, h: 32 });
+      if (nd.isSel) { const pr = 18 + 2.2 * Math.sin(t * 4.2); ctx.beginPath(); ctx.arc(nd.x, nd.y, pr, 0, 6.2832); ctx.strokeStyle = 'rgba(255,200,110,0.85)'; ctx.lineWidth = 2; ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(nd.x, nd.y, 11, 0, 6.2832);
+      ctx.fillStyle = nd.dn ? 'rgba(16,96,96,0.95)' : nd.ok ? 'rgba(38,28,10,0.95)' : 'rgba(14,18,34,0.95)'; ctx.fill();
+      ctx.strokeStyle = nd.dn ? C.teal : nd.ok ? C.amber : 'rgba(150,160,190,0.55)'; ctx.lineWidth = nd.ok ? 2.2 : 1.4; ctx.stroke();
+      if (nd.dn) UI.text(ctx, '★', nd.x, nd.y + 4.5, FONT(700, 13), '#ffe6a8', 'center');
+      else if (nd.ok) UI.text(ctx, String(nd.i + 1), nd.x, nd.y + 4, FONT(700, 11), C.amberHi, 'center');
+      else UI.text(ctx, '×', nd.x, nd.y + 4.5, FONT(700, 12), 'rgba(160,170,195,0.7)', 'center');
+    });
+    ctx.restore();
+    // --- right-hand brief panel ---
+    const ix = 912, iy = 102, iw = 292;
+    UI.panel(ctx, ix, iy, iw, 494, { r: 12 });
+    const ok = AP.Mission.unlocked(p, sel), dn = doneIds.indexOf(c.id) >= 0;
+    UI.text(ctx, L('contractN', { n: String(sel + 1).padStart(2, '0'), t: n }), ix + 18, iy + 28, FONT(700, 11.5), C.amber, 'left');
+    UI.chip(ctx, ix + iw - 18 - (dn ? 76 : ok ? 74 : 74), iy + 12, dn ? '★ ' + L('cm.done') : ok ? L('cm.ready') : L('cm.locked'), dn ? C.teal : ok ? C.amberHi : C.red, { fs: 9.6, w: dn ? 76 : 74, fill: dn ? 'rgba(16,70,74,0.6)' : ok ? 'rgba(70,44,14,0.6)' : 'rgba(70,16,26,0.55)' });
+    UI.text(ctx, UI.ellipsis(ctx, AP.D(c.name), iw - 36, FONT(700, 20)), ix + 18, iy + 64, FONT(700, 20), C.cream, 'left');
+    UI.text(ctx, L('type.' + c.type), ix + 18, iy + 84, FONT(700, 10.5), C.teal, 'left');
+    ctx.fillStyle = 'rgba(255,179,71,0.22)'; ctx.fillRect(ix + 16, iy + 94, iw - 32, 1);
+    const stats = [[L('pay'), U.comma(c.pay) + ' c'], [L('par'), U.fmtTimeT(c.par)], [L('cm.rival'), U.fmtTimeT(Math.round(AP.Mission.rivalTime(c, sel)))]];
+    stats.forEach((st, k) => {
+      const yy = iy + 118 + k * 24;
+      UI.text(ctx, st[0], ix + 18, yy, FONT(700, 10.5), C.teal, 'left'); UI.text(ctx, st[1], ix + iw - 18, yy + 1, FONT(700, 14), k === 2 ? '#c9b6ff' : C.cream, 'right');
+    });
+    ctx.fillStyle = 'rgba(255,179,71,0.18)'; ctx.fillRect(ix + 16, iy + 178, iw - 32, 1);
+    UI.wrap(ctx, AP.D(c.desc), ix + 18, iy + 198, iw - 36, FONT(600, 11.2, 'b'), 'rgba(225,232,246,0.86)', 14.5, 4);
+    // aurora forecast block
+    const fc = campaignForecast(c, sel), fy0 = iy + 290;
+    UI.rrect(ctx, ix + 14, fy0, iw - 28, 88, 9); ctx.fillStyle = 'rgba(8,14,36,0.8)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.stroke();
+    UI.text(ctx, L('cm.forecast'), ix + 26, fy0 + 19, FONT(700, 10), C.teal, 'left');
+    for (let k = 0; k < 5; k++) { UI.rrect(ctx, ix + 26 + k * 30, fy0 + 28, 24, 7, 3); ctx.fillStyle = k < fc.lvl ? fc.col : 'rgba(255,255,255,0.10)'; ctx.fill(); }
+    UI.text(ctx, L(fc.key), ix + 178, fy0 + 36, FONT(700, 9.2), fc.col, 'right');
+    UI.wrap(ctx, L(fc.key + 'Hint'), ix + 26, fy0 + 54, iw - 52, FONT(600, 10.2, 'b'), 'rgba(200,212,236,0.8)', 12.5, 2);
+    // cleared stamp
+    if (dn) UI.text(ctx, '★★★ ' + L('cm.done'), ix + iw / 2, iy + 424, FONT(700, 14), C.teal, 'center');
+    else if (!ok) UI.text(ctx, L('cm.locked'), ix + iw / 2, iy + 424, FONT(700, 11.5), C.red, 'center');
+    else UI.text(ctx, L('cm.enterHint'), ix + iw / 2, iy + 424, FONT(600, 11.5), C.dim, 'center');
+    // --- bottom bar ---
+    UI.button(ctx, 'back', 76, 614, 210, 44, L('cm.back'), { fs: 13 });
+    UI.button(ctx, 'fly', 298, 614, 232, 44, L('fly'), { kind: 'primary', fs: 14.5, disabled: !ok });
+    UI.text(ctx, L('cm.keys'), 550, 641, FONT(600, 11.5), C.dim, 'left');
   };
 
   // ---------------- PAUSE ----------------

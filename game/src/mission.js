@@ -117,6 +117,80 @@
     return { lvl, phase: ph };
   };
 
+  // ---------------- Rival ghost racer VESPER: deterministic pace along the same route ----------------
+  MS.rivalTime = function (c, idx) { return Math.max(75, c.par * (0.97 + ((idx * 37) % 13) * 0.012)); };
+  function buildRival(c, idx, route) {
+    const pts = [], pushP = (x, y, z) => {
+      if (pts.length) { const p = pts[pts.length - 1]; if (Math.hypot(x - p.x, z - p.z) < 30) { p.x = x; p.y = y; p.z = z; return; } }
+      pts.push({ x, y, z });
+    };
+    pushP(route.from.thrX, route.from.elev + 30, route.from.thrZ);
+    route.items.forEach(it => { if (it.type === 'ring') pushP(it.x, it.y, it.z); else if (it.type === 'drop') pushP(it.x, it.gy + 55, it.z); });
+    const to = route.to;
+    pushP(to.thrX - to.dirx * 340, to.elev + 22, to.thrZ - to.dirz * 340);
+    pushP(to.thrX, to.elev + 4, to.thrZ);
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+    const total = cum[cum.length - 1] || 1, rt = MS.rivalTime(c, idx), speed = total / rt;
+    return { time: rt, pts, cum, total, speed, pos: { x: pts[0].x, y: pts[0].y, z: pts[0].z, yaw: 0, pitch: 0 }, planeArc: 0, rivalArc: 0, gapSec: 0 };
+  }
+  function rivalPosAt(r, time) {
+    const d = U.clamp(time / r.time, 0, 1) * r.total; let i = 1; while (i < r.cum.length - 1 && r.cum[i] < d) i++;
+    const a = r.pts[i - 1], b = r.pts[i], seg = Math.max(1, r.cum[i] - r.cum[i - 1]), k = U.clamp((d - r.cum[i - 1]) / seg, 0, 1);
+    const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+    return { x: U.lerp(a.x, b.x, k), y: U.lerp(a.y, b.y, k), z: U.lerp(a.z, b.z, k), yaw: Math.atan2(dx / L, -dz / L), pitch: U.clamp(Math.atan2(b.y - a.y, Math.max(30, Math.hypot(dx, dz))) * 0.6, -0.22, 0.22) };
+  }
+  function planeArcOn(r, f) {
+    let best = 1e9, arc = 0;
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
+      const k = U.clamp(((f.x - a.x) * dx + (f.z - a.z) * dz) / L2, 0, 1), px = a.x + dx * k, pz = a.z + dz * k, d = Math.hypot(f.x - px, f.z - pz);
+      if (d < best) { best = d; arc = r.cum[i - 1] + Math.hypot(dx, dz) * k; }
+    }
+    return arc;
+  }
+  MS._rivalPosAt = rivalPosAt;
+
+  // Ghost-race progress, radio milestones and the seeded mid-flight emergency events (sputter, birds, whiteout).
+  function updateRivalAndEmg(G, M, f, c, dt) {
+    const r = M.rival;
+    if (r) {
+      r.rivalArc = U.clamp(M.time / r.time, 0, 1) * r.total;
+      r.planeArc = planeArcOn(r, f); r.gapSec = (r.planeArc - r.rivalArc) / Math.max(1, r.speed);
+      if (!M.rivalMid && r.planeArc > r.total * 0.45 && !f.crashed) { M.rivalMid = true; MS.radio(G, 'radio.rivalMid', { s: Math.abs(Math.round(r.gapSec)) }); }
+      if (!M.staged && !M.rivalOverride) r.pos = rivalPosAt(r, M.time);
+    }
+    if (!M.emgOn || f.onGround || f.landed || f.crashed || M.phase !== 'route') return;
+    for (let i = 0; i < M.emgPlan.length; i++) {
+      const p = M.emgPlan[i]; if (p.done || M.emg || M.time < p.t) continue;
+      p.done = true; if (M.time > p.t + 25) continue;
+      const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], rgt = [Math.cos(f.yaw), Math.sin(f.yaw)];
+      M.banner = { key: 'emg.' + p.type, until: M.time + 4.4 };
+      if (p.type === 'sputter') { M.emg = { type: 'sputter', t: 0, dur: 6.5, lowT: 0 }; MS.radio(G, 'radio.emgSputter', {}); }
+      else if (p.type === 'birds') {
+        const side = (i + G.contractIdx) % 2 ? 1 : -1;
+        M.emg = { type: 'birds', t: 0, ttl: 7, x: f.x + fwd[0] * 150 - rgt[0] * 85 * side, y: f.y + 4, z: f.z + fwd[1] * 150 - rgt[1] * 85 * side, vx: rgt[0] * 25 * side, vz: rgt[1] * 25 * side, hit: false };
+        MS.radio(G, 'radio.emgBirds', {});
+      } else { M.emg = { type: 'whiteout', t: 0, dur: 6.5, lvl: 0 }; MS.radio(G, 'radio.emgWhite', {}); }
+    }
+    const em = M.emg; if (!em) return;
+    em.t += dt;
+    if (em.type === 'sputter') {
+      if (f.throttle <= 0.55) em.lowT += dt; else em.lowT = Math.max(0, em.lowT - dt * 0.5);
+      if (em.lowT >= 1.1) { M.emg = null; MS.event(M, 'good', 'ev.sputterFixed', {}); MS.radio(G, 'radio.emgOk', {}); G.toast('ok'); return; }
+      if (em.t >= em.dur) { f.damage = Math.min(100, f.damage + 4); M.emg = null; MS.event(M, 'warn', 'ev.sputterEnd', {}); return; }
+    } else if (em.type === 'birds') {
+      em.x += em.vx * dt; em.z += em.vz * dt; em.y += Math.sin(M.time * 1.7) * 2 * dt;
+      if (!em.hit && em.t > 0.8 && Math.hypot(f.x - em.x, f.z - em.z) < 26 && Math.abs(f.y - em.y) < 18) {
+        em.hit = true; f.speed *= 0.86; f.damage = Math.min(100, f.damage + 6);
+        MS.event(M, 'warn', 'ev.birdsHit', {}); MS.radio(G, 'radio.emgHit', {}); G.toast('warn'); M.banner = { key: 'emg.birdsHit', until: M.time + 3 };
+      }
+      if (em.t >= em.ttl) { if (!em.hit) MS.event(M, 'good', 'ev.birdsClear', {}); M.emg = null; }
+    } else {
+      const clear = f.agl < 110 ? 2.0 : 1.0; em.t += dt * (clear - 1); em.lvl = Math.sin(U.clamp(em.t / em.dur, 0, 1) * Math.PI);
+      if (em.t >= em.dur) { M.emg = null; MS.event(M, 'info', 'ev.whiteoutPass', {}); }
+    }
+  }
+
   // ---------------- Sortie start ----------------
   MS.startSortie = function (G, idx, opts) {
     opts = opts || {};
@@ -135,12 +209,20 @@
       storm: c.storm ? { x: c.storm.x, z: c.storm.z, r: c.storm.r, intensity: c.storm.intensity, dx: c.storm.drift[0], dz: c.storm.drift[1] } : null,
       startDamage: damage, staged: !!opts.staged, flags: { icePeak: false, iceShed: false, dropPod: null }, dropCooldown: 0,
       totalGates: route.gatesTotal, dropNeeded: route.dropsTotal, iceHint: false,
-      surgeGates: 0, surgeUp: false, surgeBonus: 0, gustCool: 0, gustPeak: c.wind.kt
+      surgeGates: 0, surgeUp: false, surgeBonus: 0, gustCool: 0, gustPeak: c.wind.kt,
+      rival: null, rivalOverride: null, rivalMid: false, emgOn: !!opts.events, emg: null, emgPlan: [], banner: null
     };
     G.mission = M; G.flight.landingLight = true;
+    M.rival = buildRival(c, idx, route); M.rival.pos = rivalPosAt(M.rival, 0);
+    if (M.emgOn) {
+      const er = U.rng(9100 + idx * 131), order = ['sputter', 'birds', 'whiteout'], rot = idx % 3;
+      [0.30, 0.52, 0.74].forEach((k, i) => M.emgPlan.push({ t: Math.round(c.par * (k + (er() - 0.5) * 0.05)), type: order[(i + rot) % 3], done: false }));
+      M.emgPlan.sort((a, b) => a.t - b.t);
+    }
     G.radio = [];
     MS.event(M, 'info', 'ev.start', { ap: AP.D(from.name), rwy: from.rwyNum });
     MS.radio(G, 'radio.ground', { rwy: from.rwyNum, wd: c.wind.dir, wk: String(c.wind.kt).padStart(2, '0') });
+    if (!opts.staged) MS.radio(G, 'radio.rivalStart', {});
     MS.sample(M, G.flight, true);
     G.state = 'flight'; G.paused = false; G.bigMap = false; G.viewMode = G.viewMode || 'chase';
     G.lookYaw = 0; G.lookPitch = 0; G.camRig = null; G.rolloutDone = false; G.dropRequested = false;
@@ -235,7 +317,9 @@
       if (f.landed) inp.brake = true;
       else if (G.ctl.throttle <= 0 && f.groundSpeed < 2.0) inp.brake = true;
     }
-    F.update(f, inp, dt, { wind: c.wind, storm: M.storm, time: M.time, cargo: c.cargo });
+    const emgPow = (M.emg && M.emg.type === 'sputter') ? (0.52 + 0.16 * Math.sin(M.time * 21)) : 1;
+    F.update(f, inp, dt, { wind: c.wind, storm: M.storm, time: M.time, cargo: c.cargo, power: emgPow });
+    updateRivalAndEmg(G, M, f, c, dt);
 
     // --- crosswind gust front: radio warning on strong peaks (cooldown) and a one-time flight event ---
     M.gustCool = Math.max(0, (M.gustCool || 0) - dt);
@@ -272,6 +356,11 @@
       M.landedAp = ap; M.landing = false; M.phase = 'rollout'; M.finalizeTimer = 0; M.touchdownTime = M.time;
       const sideDir = AP.L(td.lateral >= 0 ? 'dir.right' : 'dir.left');
       MS.event(M, 'info', 'ev.touchdown', { ap: ap ? AP.D(ap.name) : (AP.lang === 'zh' ? '场外' : 'rough ground'), sink: td.sink.toFixed(1), side: Math.abs(td.lateral).toFixed(1), sideDir });
+      if (M.rival) {
+        const bt = M.time <= M.rival.time, gapS = Math.abs(Math.round(M.time - M.rival.time));
+        MS.radio(G, bt ? 'radio.rivalWin' : 'radio.rivalLose', { s: gapS });
+        MS.event(M, bt ? 'good' : 'info', bt ? 'ev.rivalWin' : 'ev.rivalLose', { t: U.fmtTimeT(gapS) });
+      }
       if (ap && ap.id !== M.destAp.id) M.landedOther = true;
       MS.sample(M, f, true);
     }
@@ -359,6 +448,8 @@
     const dropNeeded = M.dropNeeded, dropOk = M.dropsOk >= dropNeeded;
     const lines = [];
     const base = c.pay;
+    const rivalTime = M.rival ? M.rival.time : MS.rivalTime(c, G.contractIdx);
+    const beatRival = !crashed && landed && M.time <= rivalTime;
     const timeBonus = (ratio) => ratio <= 1 ? 0.15 : -Math.min(0.3, (ratio - 1) * 0.5);
     if (crashed) {
       lines.push({ key: 'pay.void', amt: 0 });
@@ -367,6 +458,7 @@
       const ratio = M.time / c.par, tb = timeBonus(ratio);
       lines.push({ key: tb >= 0 ? 'pay.time' : 'pay.timeOver', amt: Math.round(base * tb), args: { p: Math.round(Math.abs(tb) * 100) } });
       if (landed && td) { const lm = F.gradeMult[td.grade] || 0; const la = Math.round(base * lm); if (la !== 0) lines.push({ key: 'pay.landing', amt: la, args: { g: td.grade } }); }
+      if (beatRival) lines.push({ key: 'pay.rival', amt: Math.round(base * 0.08), args: { t: U.fmtTimeT(rivalTime) } });
       if (ringsHit > 0) lines.push({ key: 'pay.gates', amt: Math.round(base * (cleanGates ? 0.02 : 0.01) * ringsHit), args: { n: ringsHit, t: totalGates } });
       if (M.surgeGates > 0) { M.surgeBonus = Math.round(base * 0.02 * M.surgeGates); lines.push({ key: 'pay.surge', amt: M.surgeBonus, args: { n: M.surgeGates } }); }
       if (landed && td && td.gustBonus > 0.05) lines.push({ key: 'pay.gust', amt: Math.round(base * 0.03 * td.gustBonus), args: { x: Math.round(td.xwindKt || 0), g: Math.round(td.gustKt || 0) } });
@@ -399,6 +491,7 @@
       grant('first_light', onRunway);
       grant('greased', onRunway && (td.grade === 'A' || td.grade === 'A+'));
       grant('gate_runner', onRunway && cleanGates && totalGates >= 5);
+      grant('vesper', onRunway && beatRival);
       grant('storm_rider', onRunway && c.type === 'storm');
       grant('ice_pilot', !crashed && M.flags.iceShed);
       grant('bingo_land', onRunway && f.fuel <= 12);
@@ -409,7 +502,7 @@
       MS.saveProfile(p);
     } else {
       p.money += total; p.stats.pay += total;
-      newFeats.push('first_light', 'greased', 'gate_runner');
+      newFeats.push('first_light', 'greased', 'gate_runner', 'vesper');
     }
     const after = { money: p.money, rank: MS.rankIndex(p.stats.pay), unlocked: p.unlocked };
     const totalG = D.CONTRACTS.length;
@@ -426,6 +519,7 @@
       rankBefore: before.rank, rankAfter: after.rank, rankUp: after.rank > before.rank,
       cleanGates, ringsHit, totalGates, dropsOk: M.dropsOk, dropNeeded, diverted, rough: !!(td && td.rough), fuelLeft: f.fuel,
       surgeGates: M.surgeGates || 0, surgeBonus: M.surgeBonus || 0, gustPeak: M.gustPeak || c.wind.kt,
+      rival: { time: rivalTime, beat: beatRival, gap: M.time - rivalTime },
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
     };
     G.report = report; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
@@ -476,12 +570,17 @@
     baseWind(f, c.wind); f.gustKt = 13; M.gustPeak = 13; // show the live gust readout on the HUD wind chip
     M.time = st.time; M.idx = 1; M.phase = 'route'; M.landing = false; M.ringsHit = 1; M.samples = []; M.intro = 0; M.dropPod = null; M.towerAnnounced = false;
     M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
-    G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.thread', args: {}, t: 41 }, { key: 'radio.surgeUp', args: {}, t: 112 }];
+    G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.rivalStart', args: {}, t: 66 }, { key: 'radio.surgeUp', args: {}, t: 112 }];
     M.surgeGates = 1; M.surgeUp = true; // staged at t=168 s, right on the crest of the aurora surge
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
     const r1 = M.items[1];
     r1.x = f.x + fwd[0] * 268 + right[0] * 17; r1.z = f.z + fwd[1] * 268 + right[1] * 17; r1.y = f.y + 8.5; r1.nx = fwd[0]; r1.nz = fwd[1];
     r1.t = 0.3;
+    // VESPER ghost framed ahead-right of the gate, slightly ahead on the road so the race bar reads +2.6 s
+    const gyaw = Math.atan2(fwd[0] + right[0] * 0.22, -(fwd[1] + right[1] * 0.22));
+    M.rivalOverride = { x: f.x + fwd[0] * 76 + right[0] * 37, y: f.y + 6.4, z: f.z + fwd[1] * 76 + right[1] * 37, yaw: gyaw, pitch: 0.035 };
+    M.rival.pos = M.rivalOverride; M.rivalMid = true;
+    M.rival.planeArc = M.rival.total * 0.64; M.rival.rivalArc = M.rival.total * 0.60; M.rival.gapSec = 2.6;
     syntheticTrails(f, 46);
     if (G.shot) G.fxOverride = { precip: 'none', amount: 0 };
   };
@@ -496,6 +595,7 @@
     MS.event(M, 'info', 'ev.tower', { rwy: dst.rwyNum, ap: AP.D(dst.name) });
     G.radio = [{ key: 'radio.course', args: { ap: AP.D(dst.name) }, t: 104 }, { key: 'radio.surgeUp', args: {}, t: 128 }, { key: 'radio.tower', args: { ap: AP.D(dst.name), rwy: dst.rwyNum }, t: 210 }];
     M.surgeGates = 3; M.surgeUp = true; // staged at t=252 s, also inside the surge crest
+    if (M.rival) { M.rival.pos = rivalPosAt(M.rival, M.time); M.rival.rivalArc = U.clamp(M.time / M.rival.time, 0, 1) * M.rival.total; M.rival.planeArc = M.rival.total * 0.93; M.rival.gapSec = 1.4; }
     const d = st.dist;
     f.x = dst.thrX - dst.dirx * d + dst.rx * st.lat; f.z = dst.thrZ - dst.dirz * d + dst.rz * st.lat;
     f.y = dst.elev + AP.PLANE_H + 0.4 + d * Math.tan(U.rad(3.1)); // shallow 3.1 deg glide: PAPI reads 2 white / 2 red even close in
@@ -557,20 +657,22 @@
       { key: 'pay.base', amt: 480, args: {} },
       { key: 'pay.time', amt: 72, args: { p: 15 } },
       { key: 'pay.landing', amt: 86, args: { g: 'A' } },
+      { key: 'pay.rival', amt: 24, args: { t: '05:04' } },
       { key: 'pay.gates', amt: 48, args: { n: totalGates, t: totalGates } },
       { key: 'pay.surge', amt: 19, args: { n: 2 } },
       { key: 'pay.gust', amt: 9, args: { x: 9, g: 15 } },
-      { key: 'pay.fuel', amt: -79, args: {} }
+      { key: 'pay.fuel', amt: -103, args: {} }
     ];
     const report = {
       contractIdx: idx, c, time: T_, par: c.par, grade: 'A', score: 86, pts, max: maxPts, td, events, samples,
       route: { items, fromId: c.from, toId: c.to, destId: c.to, diverted: false },
       crashed: false, crash: null, landed: true, landedApId: 'kestrel', lines, total: 635,
-      feats: ['first_light', 'greased', 'gate_runner'], moneyBefore: 300, moneyAfter: 935, bankAfter: 935,
+      feats: ['first_light', 'greased', 'gate_runner', 'vesper'], moneyBefore: 300, moneyAfter: 935, bankAfter: 935,
       rankBefore: 0, rankAfter: 0, rankUp: false, cleanGates: true, ringsHit: totalGates, totalGates, dropsOk: 0, dropNeeded: 0,
-      diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, gustPeak: 15, next: [1, 2, 3], staged: true, destAp, newUnlock: false
+      diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, gustPeak: 15,
+      rival: { time: 304, beat: true, gap: -12 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
-    if (G.profile) { G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner']; G.profile.unlocked = 4; }
+    if (G.profile) { G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper']; G.profile.unlocked = 4; }
     G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
     return report;
   };

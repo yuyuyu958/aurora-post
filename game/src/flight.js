@@ -209,7 +209,8 @@
       state.roll *= Math.exp(-dt * 6);
       const airspeed = Math.max(0, gs + headwind * 0.85);
       const mass = 1.18 + 0.1 * (state.fuelLoad / 100) * state.capacity - 0.04 * ((env.cargo || 180) / 250);
-      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) / mass;
+      const epowG = env.power === undefined ? 1 : env.power; // emergency engine-sputter power multiplier
+      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) * epowG / mass;
       const braking = (input.brake || state.autoBrake) ? 4.0 * (state.tundra ? 1.22 : 1) : 0;
       const rw = rwNow;
       let decel = 0.55 + 0.0022 * gs * gs + braking;
@@ -234,7 +235,8 @@
       state.airTime += dt;
       const speed = state.speed;
       const mass = 1.18 + 0.1 * (state.fuelLoad / 100) * state.capacity - 0.04 * ((env.cargo || 180) / 250);
-      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) / mass;
+      const epowA = env.power === undefined ? 1 : env.power; // emergency engine-sputter power multiplier
+      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) * epowA / mass;
       const dragK = 0.00076 * (1 + 0.145 * state.flaps + 0.2 * state.gear + 0.58 * state.ice + 0.12 * state.damage / 100);
       const wingSpan = 17.2;
       const ge = agl < wingSpan ? (1 - agl / wingSpan) * (0.45 + 0.35 * state.flaps / 3) : 0; // ground-effect cushion

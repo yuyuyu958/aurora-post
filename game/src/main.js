@@ -27,7 +27,7 @@
     const params = new URLSearchParams(window.location.search);
     const langParam = params.get('lang');
     G.shot = params.get('shot');
-    if (['title', 'flight', 'landing', 'debrief', 'cockpit'].indexOf(G.shot) < 0) G.shot = null;
+    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map'].indexOf(G.shot) < 0) G.shot = null;
     G.noSave = !!G.shot;
     AP.DBG = params.get('dbg') || '';
     resize();
@@ -74,7 +74,7 @@
   }
   function startContract(idx) {
     G.fxOverride = null; G.shotStaged = false; G.viewMode = 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.bigMap = false; G.camRig = null; G.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
-    AP.Mission.startSortie(G, idx);
+    AP.Mission.startSortie(G, idx, { events: true }); // seeded emergency events armed for live sorties
     AP.Audio.blip('ok');
   }
   function buyUpgrade(id) {
@@ -105,6 +105,8 @@
     else if (id.indexOf('card:') === 0) selectContract(parseInt(id.slice(5), 10));
     else if (id === 'hangar') { G.state = 'hangar'; AP.Audio.blip('click'); }
     else if (id === 'feats') { G.state = 'feats'; AP.Audio.blip('click'); }
+    else if (id === 'map') { G.state = 'map'; AP.Audio.blip('click'); }
+    else if (id.indexOf('node:') === 0) selectContract(parseInt(id.slice(5), 10));
     else if (id === 'back') { gotoTitle(); AP.Audio.blip('click'); }
     else if (id.indexOf('buy:') === 0) buyUpgrade(id.slice(4));
     else if (id === 'fuel-') adjustFuel(-10);
@@ -140,12 +142,21 @@
         else if (code === 'Enter') startSelected();
         else if (code === 'KeyH') G.onAction('hangar');
         else if (code === 'KeyT') G.onAction('feats');
+        else if (code === 'KeyM') G.onAction('map');
         break;
       case 'hangar':
         if (code === 'KeyH') gotoTitle(); else if (code === 'ArrowLeft') adjustFuel(-10); else if (code === 'ArrowRight') adjustFuel(10);
         break;
       case 'feats':
         if (code === 'KeyT') gotoTitle();
+        break;
+      case 'map':
+        if (code === 'KeyM') gotoTitle();
+        else if (code === 'ArrowUp') selectContract(G.profile.selected - 3);
+        else if (code === 'ArrowDown') selectContract(G.profile.selected + 3);
+        else if (code === 'ArrowLeft') selectContract(G.profile.selected - 1);
+        else if (code === 'ArrowRight') selectContract(G.profile.selected + 1);
+        else if (code === 'Enter') startSelected();
         break;
       case 'flight':
         if (code === 'KeyP') { G.state = 'paused'; AP.Audio.blip('click'); }
@@ -174,7 +185,7 @@
   function onEscape() {
     if (G.state === 'flight') { G.state = 'paused'; }
     else if (G.state === 'paused') { G.state = 'flight'; }
-    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'debrief') gotoTitle();
+    else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'debrief') gotoTitle();
   }
   function bindInput() {
     window.addEventListener('keydown', e => {
@@ -287,7 +298,7 @@
   }
   function updateCamera(dt) {
     const st = G.state;
-    if (st === 'title' || st === 'hangar' || st === 'feats') G.cam = camTitle();
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map') G.cam = camTitle();
     else if (st === 'debrief') G.cam = camDebriefBg();
     else if (st === 'paused') { if (!G.cam) G.cam = camChase(G.flight, 0); }
     else {
@@ -314,10 +325,10 @@
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
     if (st === 'debrief') scene.surge = 0.92;
-    else if (st === 'title' || st === 'hangar' || st === 'feats') scene.surge = G.mission ? 1.0 : 0.5;
+    else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map') scene.surge = G.mission ? 1.0 : 0.5;
     else if (G.mission) { scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl; scene.dawn = G.contract && G.contract.dawn ? 1 : 0; }
     if (st === 'debrief' || !f) return scene;
-    if (st === 'title' || st === 'hangar' || st === 'feats') {
+    if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map') {
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
       scene.plane = planeVisual(f, 0.5 + 0.08 * Math.sin(G.time * 0.8), true);
       scene.plane.trails = null;
@@ -343,6 +354,13 @@
     scene.weather.storm = storm;
     if (G.shotStaged && G.fxOverride) { scene.weather.precip = G.fxOverride.precip; scene.weather.amount = G.fxOverride.amount; }
     else if (!f.landed && f.inStorm > 0.12) { scene.weather.precip = 'rain'; scene.weather.amount = U.clamp(f.inStorm * 1.15, 0, 1); }
+    // rival ghost plane (VESPER) and active emergency-event visuals
+    if (M_.rival) { const rp = M_.rivalOverride || M_.rival.pos; if (rp) scene.rival = { x: rp.x, y: rp.y, z: rp.z, yaw: rp.yaw || 0, pitch: rp.pitch || 0.02, roll: 0 }; }
+    if (M_.emg) {
+      if (M_.emg.type === 'sputter') scene.emg = { type: 'sputter', level: 1 };
+      else if (M_.emg.type === 'birds') scene.flock = { x: M_.emg.x, y: M_.emg.y, z: M_.emg.z, dx: M_.emg.vx, dz: M_.emg.vz };
+      else if (M_.emg.type === 'whiteout') scene.whiteout = M_.emg.lvl || 0;
+    }
     return scene;
   }
 
@@ -355,6 +373,9 @@
     } else if (kind === 'flight') {
       AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.0; G.lookPitch = 0; G.shotStaged = true;
       updateCamera(0.016); updateCamera(0.016);
+    } else if (kind === 'map') {
+      // bonus preview (?shot=map): campaign chart with a partly completed profile
+      AP.Mission.stageTitle(G); G.state = 'map'; G.profile.unlocked = 11; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision']; G.profile.selected = 5; G.profile.money = 1240; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper'];
     } else if (kind === 'cockpit') {
       // bonus staged scene (?shot=cockpit): chase-flight staging seen from the pilot's seat with the gauge panel
       AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'cockpit'; G.camRig = null; G.lookYaw = 0; G.lookPitch = 0; G.shotStaged = true;
@@ -422,6 +443,7 @@
     if (st === 'title') AP.Screens.drawTitle(ctx, G);
     else if (st === 'hangar') AP.Screens.drawHangar(ctx, G);
     else if (st === 'feats') AP.Screens.drawFeats(ctx, G);
+    else if (st === 'map') AP.Screens.drawCampaign(ctx, G);
     else if (st === 'flight' || st === 'paused') { AP.HUD.draw(ctx, G); if (st === 'paused') AP.Screens.drawPause(ctx, G); }
     else if (st === 'debrief') AP.Screens.drawDebrief(ctx, G);
     const reg = st === 'flight' ? null : AP.UI.press(AP.UI.hx, AP.UI.hy);

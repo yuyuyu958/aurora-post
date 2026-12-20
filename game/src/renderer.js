@@ -445,9 +445,13 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     if (pl) for (let i = 0; i < cloudClusters.length; i++) {
       const c = cloudClusters[i]; if (Math.hypot(c.x - pl.x, c.z - pl.z) < c.r * 0.7 && Math.abs(pl.y - c.y) < 85) inCloud = Math.max(inCloud, 0.75);
     }
-    const fogMix = U.sat(inside * 0.75 + inCloud * 0.5), fogD = 0.000102 + inside * 0.00014 + inCloud * 0.0032;
+    const fogMix = U.sat(inside * 0.75 + inCloud * 0.5);
+    let fogD = 0.000102 + inside * 0.00014 + inCloud * 0.0032;
     const dawn = U.sat(scene.dawn === undefined ? 0 : scene.dawn); // 0..1 dawn tint (Polar Dawn contract)
-    const fogCol = [U.lerp(U.lerp(FOG_BASE[0], FOG_STORM[0], fogMix), 0.42, dawn * 0.85), U.lerp(U.lerp(FOG_BASE[1], FOG_STORM[1], fogMix), 0.28, dawn * 0.85), U.lerp(U.lerp(FOG_BASE[2], FOG_STORM[2], fogMix), 0.40, dawn * 0.8)];
+    let fogCol = [U.lerp(U.lerp(FOG_BASE[0], FOG_STORM[0], fogMix), 0.42, dawn * 0.85), U.lerp(U.lerp(FOG_BASE[1], FOG_STORM[1], fogMix), 0.28, dawn * 0.85), U.lerp(U.lerp(FOG_BASE[2], FOG_STORM[2], fogMix), 0.40, dawn * 0.8)];
+    // aurora whiteout: thick luminous teal haze closes the visibility down for a few seconds
+    const whiteout = U.sat(scene.whiteout === undefined ? 0 : scene.whiteout);
+    if (whiteout > 0) { fogD += 0.00095 * whiteout; fogCol = [U.lerp(fogCol[0], 0.28, whiteout * 0.72), U.lerp(fogCol[1], 0.62, whiteout * 0.72), U.lerp(fogCol[2], 0.64, whiteout * 0.72)]; }
     const ambDark = 1 - inside * 0.28 - inCloud * 0.12;
     const amb = [(U.lerp(0.29, 0.52, dawn) + flash * 0.5) * ambDark, (U.lerp(0.34, 0.43, dawn) + flash * 0.55) * ambDark, (U.lerp(0.51, 0.56, dawn) + flash * 0.65) * ambDark];
     const moonCol = [(0.66 + 0.2 * dawn) * (1 - fogMix * 0.35), (0.75 * (1 - dawn * 0.45)) * (1 - fogMix * 0.35), 0.95 * (1 - fogMix * 0.35)];
@@ -534,6 +538,15 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       R.drawPlane(scene, pl, P, env);
       gl.uniform3fv(lit.u.uWarmCol, warmCol);
     }
+    // rival ghost racer VESPER: same airframe in a violet/ruby spectral livery (never drawn from inside the cockpit)
+    if (scene.rival && scene.viewMode !== 'cockpit') {
+      const gh = scene.rival;
+      const gpl = { x: gh.x, y: gh.y, z: gh.z, yaw: gh.yaw, pitch: gh.pitch || 0.02, roll: 0, throttle: 0.62, rpm: 0.72, propAngle: t * 24,
+        gear: 0, flaps: 0, gearDown: false, rollIn: 0, pitchIn: 0, yawIn: 0, landingLight: false, crashed: false, trails: null };
+      gl.uniform3f(lit.u.uWarmCol, 0.44, 0.24, 0.88);
+      R.drawPlane(scene, gpl, P, env, [0.66, 0.42, 1.24]);
+      gl.uniform3fv(lit.u.uWarmCol, warmCol);
+    }
     }
 
     // ---- 4. additive: lighthouse beams, landing cone, trails ----
@@ -610,11 +623,11 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
   }
 
   // ---------------- Plane model: body, deflected control surfaces, spinning props, retracting gear ----------------
-  R.drawPlane = function (scene, pl, P, env) {
+  R.drawPlane = function (scene, pl, P, env, tint) {
     const Wp = AP.World.plane;
     const M0 = M.orientation([pl.x, pl.y, pl.z], pl.yaw, pl.pitch, pl.roll);
     pl._M = M0;
-    const part = (name, model) => { if (Q.plane[name]) drawLit(Q.plane[name], model || M0, null); };
+    const part = (name, model) => { if (Q.plane[name]) drawLit(Q.plane[name], model || M0, tint || null); };
     if (scene.viewMode === 'cockpit') {
       // pilot's-seat view: only the nose deck is drawn outside the windshield (the HUD paints canopy pillars and
       // prop-blur arcs; the rest of the airframe would sit inside the camera and render as huge lit slabs)
@@ -685,6 +698,37 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       if (white) sp('glow', bc.x, bc.y, bc.z, 9, 0.92, 0.97, 1.0, 0.55 + 0.4 * k, 0);
       else sp('glow', bc.x, bc.y, bc.z, 9, 0.25, 1.0, 0.55, 0.55 + 0.4 * k, 0);
     });
+    // ---- rival ghost VESPER: violet spectral ribbon trail + soft aura ----
+    if (scene.rival) {
+      const gh = scene.rival, fx = Math.sin(gh.yaw), fz = -Math.cos(gh.yaw), rx2 = Math.cos(gh.yaw), rz2 = Math.sin(gh.yaw);
+      for (let k = 0; k < 20; k++) {
+        const d = 4 + k * 2.4, wob = Math.sin(t * 2.1 + k * 0.55) * (0.5 + k * 0.14);
+        const gx = gh.x - fx * d + rx2 * wob, gz = gh.z - fz * d + rz2 * wob, gy = gh.y + 0.2 - k * 0.06 + Math.sin(t * 1.6 + k * 0.4) * 0.25;
+        sp('glow', gx, gy, gz, 2.6 + k * 0.16, 0.66, 0.42, 1.0, 0.44 * (1 - k / 22), 0);
+        if (k % 3 === 0) sp('soft', gx, gy, gz, 4.2 + k * 0.22, 0.55, 0.36, 0.95, 0.11 * (1 - k / 26), 0);
+      }
+      sp('soft', gh.x, gh.y + 0.2, gh.z, 8.5, 0.55, 0.38, 1.0, 0.10, 0);
+    }
+    // ---- emergency visuals: engine-sputter smoke puffs and a crossing bird flock ----
+    if (scene.emg && scene.emg.type === 'sputter' && pl && pl._M) {
+      const fx = Math.sin(pl.yaw), fz = -Math.cos(pl.yaw), rx = Math.cos(pl.yaw), rz = Math.sin(pl.yaw);
+      for (let s = -1; s <= 1; s += 2) for (let k = 0; k < 7; k++) {
+        const ph = (t * 1.9 + k * 0.17 + s * 0.31) % 1, back = 2.5 + k * 1.3 + ph * 4.5;
+        sp('soft', pl.x - fx * back + rx * s * 2.7 + Math.sin(t * 3 + k) * 0.5, pl.y + 0.1 + ph * 1.4 + k * 0.08, pl.z - fz * back + rz * s * 2.7,
+          1.1 + ph * 2.6 + k * 0.2, 0.34, 0.35, 0.4, 0.34 * (1 - ph) * (1 - k / 9), 0);
+      }
+    }
+    if (scene.flock) {
+      const fl = scene.flock, vlen = Math.hypot(fl.dx, fl.dz) || 1, ux = fl.dx / vlen, uz = fl.dz / vlen;
+      for (let i = 0; i < 11; i++) {
+        const row = (i % 5) - 2, col = Math.floor(i / 5);
+        const bx = fl.x - ux * col * 5 + (-uz) * row * 4.2 + Math.sin(t * 2.2 + i * 1.3) * 1.6, bz = fl.z - uz * col * 5 + ux * row * 4.2;
+        const by = fl.y + Math.sin(t * 2.6 + i * 0.9) * 1.5 + (i % 2) * 0.9;
+        sp('mark', bx, by, bz, 2.6, 0.02, 0.025, 0.06, 0.92, 0);
+        sp('mark', bx - uz * 1.3, by + 0.5, bz + ux * 1.3, 1.9, 0.02, 0.025, 0.06, 0.9, 0);
+        sp('mark', bx + uz * 1.3, by + 0.5, bz - ux * 1.3, 1.9, 0.02, 0.025, 0.06, 0.9, 0);
+      }
+    }
     // ---- active destination: approach lighting system, rabbit chase, PAPI ----
     const destAp = scene.destApId ? AP.Mission.apById(scene.destApId) : null;
     if (destAp) {
