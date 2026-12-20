@@ -807,7 +807,25 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         }
         sz += ch * 2.4; g = Math.min(1, g + ch * 0.10); b = Math.min(1, b + ch * 0.22);
       }
+      if (scene.celebration) {
+        // Aurora Crown finale: a luminous wave of celebration sweeps across every town light
+        const wv = Math.pow(0.5 + 0.5 * Math.sin(t * 1.5 - (l.x * 0.0016 + l.z * 0.0009)), 4);
+        if (l.kind === 'town' || l.blink === 0) {
+          sp('glow', l.x, l.y, l.z, sz * (1.3 + wv * 2.4), 1.0, 0.84 + 0.12 * wv, 0.46 + 0.34 * wv, Math.min(1, a * (0.35 + 0.75 * wv)), 0);
+          if (wv > 0.35) sp('soft', l.x, l.y + 2, l.z, sz * (3.8 + 3.4 * wv), 1.0, 0.78, 0.36, 0.16 * wv, 0);
+        }
+        a = Math.min(1, a * (1 + 0.35 * wv)); g = Math.min(1, g + 0.10 * wv); b = Math.min(1, b + 0.04 * wv);
+      }
       sp('glow', l.x, l.y, l.z, sz, r, g, b, a, 0);
+    }
+    if (scene.celebration) {
+      // rolling golden town-wave domes: each harbour blooms in turn (celebration_finale)
+      const townsC = D.TOWNS || [];
+      for (let ti = 0; ti < townsC.length; ti++) {
+        const tw = townsC[ti], wv = 0.5 + 0.5 * Math.sin(t * 1.25 - ti * 0.95), gy = Math.max(0, AP.Terrain.groundAt(tw.x, tw.z));
+        sp('soft', tw.x, gy + 30 + wv * 10, tw.z, tw.r * (5.2 + 2.2 * wv), 1.0, 0.78, 0.40, 0.08 + 0.20 * wv, 0);
+        sp('glow', tw.x, gy + 16 + wv * 6, tw.z, tw.r * (1.6 + 1.4 * wv), 1.0, 0.86, 0.52, 0.10 + 0.24 * wv, 0);
+      }
     }
     // ---- seasonal town decorations: winter lantern strings, thaw teal melt-lights, spring rose garlands ----
     if (scene.seasonCfg) {
@@ -1096,6 +1114,14 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
           sp('soft', cx + fx * 4.8 + rx * 1.4, gy + 1.2, cz + fz * 4.8 + rz * 1.4, 5.8 * csc, 0.92, 0.74, 0.18, 0.96, 0);
         }
         for (let k = 0; k < 5; k++) { const ph = (t * 1.7 + k * 1.9) % 5; if (ph < 2) sp('glow', ce.x + rx * (k - 2) * 2.6, gy + 4.2 + ph * 2.2, ce.z + rz * (k - 2) * 2.6, 3.6 * csc, 1.0, 0.9, 0.5, (1 - ph / 2) * 0.9, 0); }
+        // enhanced A+ confetti storm + golden banner arch around the ribbon and chocks
+        const ccList = [[1.0, 0.80, 0.32], [0.30, 0.94, 0.82], [1.0, 0.48, 0.70], [0.72, 0.80, 1.0], [1.0, 0.95, 0.86]];
+        for (let k = 0; k < 30; k++) {
+          const an = k * 0.837 + 0.4, rr = (6.5 + (k % 5) * 4.2) * csc * 2.0, ph = (((t * (0.45 + (k % 4) * 0.11) + k * 0.37) % 1) + 1) % 1, cc = ccList[k % 5];
+          sp('glow', ce.x + Math.cos(an) * rr + Math.sin(ph * 6.28 + k) * 2.4, gy + 3.2 + ((1 - ph) * 13.5 + (k % 3) * 1.2), ce.z + Math.sin(an) * rr * 0.75, (2.6 + (k % 3) * 0.9) * csc * 1.5, cc[0], cc[1], cc[2], (0.55 + 0.4 * Math.sin(ph * 3.14)) * 0.95, 0);
+          if (k % 5 === 0) sp('soft', ce.x + Math.cos(an) * rr, gy + 4 + (1 - ph) * 12, ce.z + Math.sin(an) * rr * 0.75, 6.5 * csc, cc[0], cc[1], cc[2], 0.26, 0);
+        }
+        for (let k = 0; k < 9; k++) { const kk = (k - 4) / 4, px = ce.x + rx * kk * 17 + fx * 2.2, pz = ce.z + rz * kk * 17 + fz * 2.2; sp('glow', px, gy + 4.2 + (1 - kk * kk) * 3.4, pz, 4.2 * csc, 1.0, 0.86, 0.42, 0.85, 0); }
       }
     }
     // ---- wildlife & sea life: breaching whales, seal colonies, puffin flocks, reindeer on ice (cheap animated sprites) ----

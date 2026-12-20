@@ -22,12 +22,19 @@
     ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h);
     ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
   };
+  // Larger HUD text accessibility option: UI.textBoost scales font pixel sizes while drawing the flight HUD only.
+  UI.textBoost = 1;
+  UI.boostFont = function (font) {
+    const b = UI.textBoost;
+    if (!b || b === 1 || typeof font !== 'string') return font;
+    return font.replace(/(\d+(?:\.\d+)?)px/, function (m, n) { return (Math.round(parseFloat(n) * b * 10) / 10) + 'px'; });
+  };
   UI.text = function (ctx, s, x, y, font, color, align, base) {
-    ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.textBaseline = base || 'alphabetic'; ctx.fillText(s, x, y);
+    ctx.font = UI.boostFont(font); ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.textBaseline = base || 'alphabetic'; ctx.fillText(s, x, y);
   };
   // Letter-spaced text (canvas letterSpacing is not universal in older engines).
   UI.spaced = function (ctx, s, x, y, font, color, gap, align) {
-    ctx.font = font; ctx.fillStyle = color; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    ctx.font = UI.boostFont(font); ctx.fillStyle = color; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     if (!gap) { ctx.textAlign = align || 'left'; ctx.fillText(s, x, y); return; }
     let w = 0; const ws = [];
     for (let i = 0; i < s.length; i++) { ws.push(w); w += ctx.measureText(s[i]).width + gap; }
@@ -35,7 +42,7 @@
     let sx = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     for (let i = 0; i < s.length; i++) ctx.fillText(s[i], sx + ws[i], y);
   };
-  UI.tw = function (ctx, s, font) { ctx.font = font; return ctx.measureText(s).width; };
+  UI.tw = function (ctx, s, font) { ctx.font = UI.boostFont(font); return ctx.measureText(s).width; };
   // Glass panel with amber hairline, soft inner top light and optional corner brackets.
   UI.panel = function (ctx, x, y, w, h, o) {
     o = o || {};
@@ -858,7 +865,8 @@
       if (dist < 26 || dist > 460) continue;
       const s = U.clamp(dist * 0.085, 4.5, 12) * (i % 2 ? 0.82 : 1), nx = -dy, ny = dx;
       const ox = p.x - dx * s * 0.2, oy = p.y - dy * s * 0.2;
-      ctx.strokeStyle = i % 2 ? 'rgba(255,225,150,0.95)' : 'rgba(190,255,240,0.95)';
+      const cbR = !!(g.profile && g.profile.settings && g.profile.settings.colorblind);
+      ctx.strokeStyle = cbR ? (i % 2 ? 'rgba(255,232,70,0.98)' : 'rgba(90,170,255,0.98)') : (i % 2 ? 'rgba(255,225,150,0.95)' : 'rgba(190,255,240,0.95)');
       ctx.lineWidth = Math.max(2, s * 0.3);
       ctx.beginPath();
       ctx.moveTo(ox + nx * s - dx * s * 0.5, oy + ny * s - dy * s * 0.5);
@@ -885,7 +893,8 @@
       const ty = dy > 0 ? (632 - 360) / dy : dy < 0 ? (360 - 140) / -dy : 1e9;
       const tt = Math.min(tx, ty); sx = 640 + dx * tt; sy = 360 + dy * tt;
     }
-    const col = obj.kind === 'drop' ? C.amberHi : obj.kind === 'land' ? C.amber : C.teal;
+    const cbM = !!(g.profile && g.profile.settings && g.profile.settings.colorblind);
+    const col = obj.kind === 'drop' ? (cbM ? '#f0e442' : C.amberHi) : obj.kind === 'land' ? (cbM ? '#e69f00' : C.amber) : (cbM ? '#56b4e9' : C.teal);
     const pulse = 0.5 + 0.5 * Math.sin(g.time * 5);
     ctx.save();
     ctx.globalAlpha = 0.35 + 0.3 * pulse; ctx.beginPath(); ctx.arc(sx, sy, 16 + pulse * 5, 0, 6.2832); ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke();

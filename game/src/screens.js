@@ -1002,29 +1002,30 @@
     const rows = [
       { label: L('set.difficulty'), sub: L('diffDesc.' + st.difficulty), val: L('diff.' + st.difficulty), col: st.difficulty === 'storm' ? C.amberHi : st.difficulty === 'calm' ? C.teal : C.cream, btn: L('set.change'), id: 'set:difficulty' },
       { label: L('set.hudScale'), sub: L('set.hudSub'), val: Math.round((st.hudScale || 1) * 100) + '%', col: C.cream, btn: L('set.change'), id: 'set:hud' },
+      { label: L('set.largeText'), sub: L('set.largeTextSub'), val: st.largeText ? L('set.on') : L('set.off'), col: st.largeText ? C.teal : C.dim, btn: L('set.toggle'), id: 'set:largetext' },
       { label: L('set.reduceFlash'), sub: L('set.flashSub'), val: st.reduceFlash ? L('set.on') : L('set.off'), col: st.reduceFlash ? C.teal : C.dim, btn: L('set.toggle'), id: 'set:flash' },
       { label: L('set.cb'), sub: L('set.cbSub'), val: st.colorblind ? L('set.on') : L('set.off'), col: st.colorblind ? C.teal : C.dim, btn: L('set.toggle'), id: 'set:cb' },
       { label: L('set.invert'), sub: L('set.invertSub'), val: st.invertPitch ? L('set.on') : L('set.off'), col: st.invertPitch ? C.teal : C.dim, btn: L('set.toggle'), id: 'set:invert' },
       { label: L('set.mute'), sub: L('set.muteSub'), val: (p.sound === false || !AP.Audio.on) ? L('set.muted') : L('set.on'), col: (p.sound === false || !AP.Audio.on) ? C.red : C.teal, btn: L('set.toggle'), id: 'set:mute' }
     ];
     rows.forEach((r, i) => {
-      const y = 138 + i * 62;
-      UI.panel(ctx, 234, y, 812, 54, { r: 9, stroke: i === 0 ? 'rgba(255,179,71,0.4)' : 'rgba(255,255,255,0.10)', top: 'rgba(13,20,52,0.82)', bot: 'rgba(8,12,34,0.9)' });
-      UI.text(ctx, r.label, 254, y + 23, FONT(700, 15), C.cream, 'left');
-      UI.text(ctx, r.sub, 254, y + 40, FONT(600, 10.4, 'b'), 'rgba(190,202,228,0.8)', 'left');
-      UI.text(ctx, r.val, 842, y + 33, FONT(700, 15.5), r.col, 'center');
-      UI.button(ctx, r.id, 912, y + 10, 118, 34, r.btn, { fs: 11.5 });
+      const y = 134 + i * 52;
+      UI.panel(ctx, 234, y, 812, 46, { r: 9, stroke: i === 0 ? 'rgba(255,179,71,0.4)' : 'rgba(255,255,255,0.10)', top: 'rgba(13,20,52,0.82)', bot: 'rgba(8,12,34,0.9)' });
+      UI.text(ctx, r.label, 254, y + 20, FONT(700, 14.2), C.cream, 'left');
+      UI.text(ctx, r.sub, 254, y + 35, FONT(600, 10, 'b'), 'rgba(190,202,228,0.8)', 'left');
+      UI.text(ctx, r.val, 842, y + 29, FONT(700, 14.5), r.col, 'center');
+      UI.button(ctx, r.id, 912, y + 6, 118, 34, r.btn, { fs: 11.5 });
     });
-    UI.panel(ctx, 234, 512, 812, 54, { r: 9, stroke: 'rgba(255,179,71,0.25)', top: 'rgba(13,20,52,0.82)', bot: 'rgba(8,12,34,0.9)' });
-    UI.text(ctx, L('set.volume'), 254, 535, FONT(700, 14.5), C.cream, 'left');
-    UI.text(ctx, L('set.volSub'), 254, 552, FONT(600, 10.4, 'b'), 'rgba(190,202,228,0.8)', 'left');
-    UI.bar(ctx, 596, 540, 240, 10, st.volume || 0, C.amber);
-    UI.button(ctx, 'set:vol-', 850, 522, 38, 34, '−', { fs: 18 });
-    UI.button(ctx, 'set:vol+', 894, 522, 38, 34, '+', { fs: 18 });
-    UI.text(ctx, Math.round((st.volume || 0) * 100) + '%', 1024, 546, FONT(700, 18), C.amberHi, 'center');
-    UI.text(ctx, L('set.saved'), 640, 588, FONT(600, 11), C.dim, 'center');
-    UI.button(ctx, 'back', 234, 600, 300, 44, L('set.back'), { fs: 13.5 });
-    UI.text(ctx, L('set.keys'), 556, 627, FONT(600, 11), C.dim, 'left');
+    UI.panel(ctx, 234, 502, 812, 54, { r: 9, stroke: 'rgba(255,179,71,0.25)', top: 'rgba(13,20,52,0.82)', bot: 'rgba(8,12,34,0.9)' });
+    UI.text(ctx, L('set.volume'), 254, 525, FONT(700, 14.5), C.cream, 'left');
+    UI.text(ctx, L('set.volSub'), 254, 542, FONT(600, 10.4, 'b'), 'rgba(190,202,228,0.8)', 'left');
+    UI.bar(ctx, 596, 530, 240, 10, st.volume || 0, C.amber);
+    UI.button(ctx, 'set:vol-', 850, 512, 38, 34, '−', { fs: 18 });
+    UI.button(ctx, 'set:vol+', 894, 512, 38, 34, '+', { fs: 18 });
+    UI.text(ctx, Math.round((st.volume || 0) * 100) + '%', 1024, 536, FONT(700, 18), C.amberHi, 'center');
+    UI.text(ctx, L('set.saved'), 640, 580, FONT(600, 11), C.dim, 'center');
+    UI.button(ctx, 'back', 234, 592, 300, 42, L('set.back'), { fs: 13.5 });
+    UI.text(ctx, L('set.keys'), 556, 618, FONT(600, 11), C.dim, 'left');
   };
 
   // ---------------- PAUSE ----------------
@@ -1164,6 +1165,62 @@
       ctx.beginPath(); ctx.arc(hx, gy + gh * (1 - U.clamp(spdNow, 0, maxSpd) / maxSpd), 3.6, 0, 6.2832); ctx.fillStyle = C.amberHi; ctx.fill();
     }
   }
+  // Wren's epilogue card + celebratory fireworks & confetti overlay, shown after completing Aurora Crown on a runway.
+  S.drawEpilogue = function (ctx, g, r) {
+    const t = g.time || 0, w = 680, h = 388, x = 300, y = 158;
+    ctx.save();
+    ctx.fillStyle = 'rgba(4,7,20,0.58)'; ctx.fillRect(0, 0, 1280, 720);
+    // grand finale 2D fireworks in the open bands around the card
+    const fwCols = [[255, 210, 110], [86, 240, 208], [255, 130, 180], [150, 170, 255], [255, 236, 170], [120, 245, 190]];
+    const bursts = [[150, 86, 0.0], [1140, 80, 1.3], [250, 612, 2.1], [1030, 606, 0.7], [640, 70, 3.0], [92, 380, 4.1], [1190, 410, 2.7]];
+    bursts.forEach((b, bi) => {
+      const cyc = 2.9 + (bi % 3) * 0.35, ph = ((((t * 0.9 + b[2]) % cyc) + cyc) % cyc) / cyc, col = fwCols[bi % fwCols.length];
+      if (ph < 0.16) {
+        const k = ph / 0.16; ctx.globalAlpha = 0.85; ctx.fillStyle = 'rgba(255,236,200,' + (0.7 * (1 - k * 0.4)).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(b[0], b[1] + k * 42, 4.5 - k * 2, 0, 6.2832); ctx.fill();
+      } else if (ph < 0.92) {
+        const bp = (ph - 0.16) / 0.76, rad = 26 + bp * 88, a = Math.pow(1 - bp, 0.85), cy = b[1] + 42 - bp * bp * 8;
+        const rg = ctx.createRadialGradient(b[0], cy, 2, b[0], cy, rad);
+        rg.addColorStop(0, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + (0.20 * a).toFixed(3) + ')'); rg.addColorStop(1, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0)');
+        ctx.globalAlpha = 1; ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(b[0], cy, rad, 0, 6.2832); ctx.fill();
+        for (let k = 0; k < 26; k++) {
+          const an = k * 0.2417 + bi * 0.7, el = Math.sin(k * 1.7 + bi) * 0.3 + 0.12, rr = rad * (0.55 + 0.45 * Math.sin(k * 0.9 + 1.2));
+          const px = b[0] + Math.cos(an) * rr, py = cy + el * rr * 0.9 + bp * bp * 14;
+          ctx.globalAlpha = Math.max(0, 0.9 * a); ctx.fillStyle = 'rgb(' + col[0] + ',' + col[1] + ',' + col[2] + ')';
+          ctx.beginPath(); ctx.arc(px, py, k % 4 === 0 ? 2.6 : 1.7, 0, 6.2832); ctx.fill();
+        }
+      }
+    });
+    // falling confetti ribbons across the top and bottom bands
+    const confCols = ['#ffd166', '#4df0cf', '#ff7eb6', '#9db8ff', '#fff3d6'];
+    for (let k = 0; k < 48; k++) {
+      const sp = 38 + (k % 5) * 13, px = ((k * 97.3 + Math.sin(t * 0.9 + k) * 26) % 1280 + 1280) % 1280, py0 = ((t * sp + k * 131.7) % 760 + 760) % 760;
+      const py = k % 2 === 0 ? (py0 % 190) - 12 : 548 + (py0 % 190);
+      ctx.save(); ctx.translate(px, py); ctx.rotate(t * (1.6 + (k % 3) * 0.5) + k); ctx.globalAlpha = 0.82;
+      ctx.fillStyle = confCols[k % confCols.length]; ctx.fillRect(-4.5, -2.1, 9, 4.2); ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    const pul = 0.5 + 0.5 * Math.sin(t * 3.2);
+    ctx.shadowColor = 'rgba(255,179,71,0.65)'; ctx.shadowBlur = 28 + 10 * pul;
+    UI.panel(ctx, x, y, w, h, { r: 16, tick: true, lw: 1.8, stroke: 'rgba(255,179,71,0.85)', top: 'rgba(22,26,66,0.96)', bot: 'rgba(8,10,32,0.97)' });
+    ctx.shadowBlur = 0;
+    UI.emblem(ctx, x + 50, y + 46, 17);
+    UI.spaced(ctx, '★ ' + L('epi.title') + ' ★', x + w / 2, y + 51, FONT(700, 27), C.amber, 1.6, 'center');
+    UI.text(ctx, L('epi.sub'), x + w / 2, y + 76, FONT(700, 11.5), C.teal, 'center');
+    ctx.fillStyle = 'rgba(255,179,71,0.30)'; ctx.fillRect(x + 30, y + 90, w - 60, 1);
+    // Wren radio portrait
+    const wx = x + w / 2, wy = y + 128;
+    ctx.beginPath(); ctx.arc(wx, wy, 27, 0, 6.2832); ctx.fillStyle = 'rgba(20,40,60,0.95)'; ctx.fill(); ctx.strokeStyle = C.amber; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(wx, wy - 5, 9, 0, 6.2832); ctx.fillStyle = '#ffe3ae'; ctx.fill();
+    ctx.beginPath(); ctx.arc(wx, wy + 15, 14, Math.PI, 0, false); ctx.fillStyle = '#ffe3ae'; ctx.fill();
+    ctx.strokeStyle = C.amberHi; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.arc(wx, wy - 2, 17, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+    UI.rrect(ctx, wx + 10, wy - 6, 16, 11, 3); ctx.fillStyle = C.amberHi; ctx.fill();
+    UI.text(ctx, 'WREN · 121.50 MHz', wx, y + 170, FONT(700, 10.5), C.teal, 'center');
+    UI.wrap(ctx, L('epi.body'), x + 42, y + 194, w - 84, FONT(600, 13.6, 'b'), '#fff3df', 21, 6);
+    UI.text(ctx, L('epi.dismiss'), x + w / 2, y + h - 18, FONT(700, 11), C.amberHi, 'center');
+    ctx.restore();
+  };
+
   S.drawDebrief = function (ctx, g) {
     const r = g.report; if (!r) return;
     const c = r.c, t = g.time, p = g.profile, rpt = g.replayT === undefined ? r.time : U.clamp(g.replayT, 0, r.time);
@@ -1351,6 +1408,7 @@
       UI.text(ctx, ok ? '▶' : L('locked'), x + w - 14, y + 31, FONT(700, ok ? 15 : 10.5), ok ? C.amberHi : C.red, 'right');
     });
     UI.button(ctx, 'board', 902, 644, 354, 52, L('db.board'), { kind: 'primary', fs: 16 });
+    if (g.epilogueOpen && r.finale) S.drawEpilogue(ctx, g, r);
   };
 
   AP.Screens = S;

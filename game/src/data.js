@@ -337,7 +337,7 @@
     standard: { wind: 1.00, ice: 1.00, events: 3, pay: 1.00, list: [0.30, 0.52, 0.74] },
     storm: { wind: 1.28, ice: 1.35, events: 4, pay: 1.25, list: [0.24, 0.42, 0.60, 0.78] }
   };
-  D.SETTINGS_DEFAULT = { difficulty: 'standard', hudScale: 1.0, reduceFlash: false, colorblind: false, volume: 0.8, invertPitch: false };
+  D.SETTINGS_DEFAULT = { difficulty: 'standard', hudScale: 1.0, reduceFlash: false, colorblind: false, largeText: false, volume: 0.8, invertPitch: false };
   D.MAX_TIER = 3;
   D.HUD_SCALES = [0.85, 1.0, 1.1];
 

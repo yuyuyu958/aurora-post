@@ -61,7 +61,7 @@
 
   // ---------------- State transitions & actions ----------------
   function gotoTitle() {
-    G.state = 'title'; G.bigMap = false; G.photo = false; G.ceremony = null; G.daily = AP.Mission.dailyFor(AP.Mission.todayStr()); G.lookYaw = 0; G.lookPitch = 0; G.fxOverride = null;
+    G.state = 'title'; G.bigMap = false; G.photo = false; G.ceremony = null; G.epilogueOpen = false; G.epilogueShown = false; G.daily = AP.Mission.dailyFor(AP.Mission.todayStr()); G.lookYaw = 0; G.lookPitch = 0; G.fxOverride = null;
     G.profile.selected = U.clamp(G.profile.selected, 0, D.CONTRACTS.length - 1);
     AP.Mission.stageTitle(G);
     G.state = 'title';
@@ -77,7 +77,7 @@
     startContract(idx);
   }
   function startContract(idx) {
-    G.fxOverride = null; G.shotStaged = false; G.ceremony = null; G.viewMode = 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.bigMap = false; G.camRig = null; G.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
+    G.fxOverride = null; G.shotStaged = false; G.ceremony = null; G.epilogueOpen = false; G.epilogueShown = false; G.viewMode = 'chase'; G.lookYaw = 0; G.lookPitch = 0; G.bigMap = false; G.camRig = null; G.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
     G.photo = false;
     AP.Mission.startSortie(G, idx, { events: true }); // seeded emergency events armed for live sorties
     AP.Audio.blip('ok');
@@ -146,6 +146,7 @@
   }
   G.onAction = function (id) {
     AP.Audio.onKey();
+    if (G.state === 'debrief' && G.epilogueOpen) { G.epilogueOpen = false; AP.Audio.blip('ring'); return; }
     if (id === 'fly') { AP.Audio.blip('click'); startSelected(); }
     else if (id.indexOf('card:') === 0) selectContract(parseInt(id.slice(5), 10));
     else if (id === 'hangar') { G.state = 'hangar'; AP.Audio.blip('click'); }
@@ -168,6 +169,7 @@
       else if (k === 'hud') { const i = scales.indexOf(s.hudScale); s.hudScale = scales[(Math.max(0, i) + 1) % scales.length]; }
       else if (k === 'flash') s.reduceFlash = !s.reduceFlash;
       else if (k === 'cb') s.colorblind = !s.colorblind;
+      else if (k === 'largetext') s.largeText = !s.largeText;
       else if (k === 'invert') s.invertPitch = !s.invertPitch;
       else if (k === 'mute') { toggleSound(); }
       else if (k === 'vol-') { s.volume = Math.round(U.clamp(s.volume - 0.1, 0, 1) * 10) / 10; AP.Audio.setVolume(s.volume); }
@@ -339,6 +341,7 @@
         else if (code === 'KeyX') gotoTitle();
         break;
       case 'debrief':
+        if (G.epilogueOpen) { if (code === 'Enter' || code === 'Space' || code === 'KeyB' || code === 'Escape') { G.epilogueOpen = false; AP.Audio.blip('ring'); } return; }
         if (code === 'Space') { if (G.report) { G.replayPlaying = !G.replayPlaying; if (G.replayPlaying && (G.replayT || 0) >= G.report.time) G.replayT = 0; AP.Audio.blip('click'); } }
         else if (code === 'ArrowLeft') G.debriefSel = (G.debriefSel + 2) % 3;
         else if (code === 'ArrowRight') G.debriefSel = (G.debriefSel + 1) % 3;
@@ -349,6 +352,7 @@
     }
   }
   function onEscape() {
+    if (G.state === 'debrief' && G.epilogueOpen) { G.epilogueOpen = false; AP.Audio.blip('ring'); return; }
     if (G.state === 'flight') { G.state = 'paused'; G.photo = false; }
     else if (G.state === 'paused') { G.state = 'flight'; G.photo = false; }
     else if (G.state === 'hangar' || G.state === 'feats' || G.state === 'map' || G.state === 'school' || G.state === 'letters' || G.state === 'settings' || G.state === 'logbook' || G.state === 'league' || G.state === 'debrief') gotoTitle();
@@ -560,6 +564,23 @@
     else if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook' || st === 'league') scene.surge = G.mission ? 1.0 : 0.5;
     else if (G.mission) { scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl; scene.dawn = G.contract && G.contract.dawn ? 1 : 0; }
     if (G.profile && G.profile.settings) { if (G.profile.settings.reduceFlash) scene.flashScale = 0.3; if (G.profile.settings.colorblind) scene.cb = true; }
+    if (st === 'debrief' && G.report && G.report.finale) {
+      scene.celebration = { finale: true };
+      const cam = G.cam;
+      if (cam && cam.fwd) {
+        const tanV = Math.tan(U.rad(cam.fov) * 0.5), tanH = tanV * cam.aspect;
+        const rayAt = (sx, sy, dist) => {
+          const nx = (sx - 640) / 640, ny = (360 - sy) / 360;
+          const dx = cam.fwd[0] + cam.right[0] * nx * tanH + cam.up[0] * ny * tanV, dy = cam.fwd[1] + cam.right[1] * nx * tanH + cam.up[1] * ny * tanV, dz = cam.fwd[2] + cam.right[2] * nx * tanH + cam.up[2] * ny * tanV, L = Math.hypot(dx, dy, dz) || 1;
+          return { x: cam.eye[0] + dx / L * dist, y: cam.eye[1] + dy / L * dist, z: cam.eye[2] + dz / L * dist };
+        };
+        scene.festival = true;
+        scene.festSites = [[130, 112, 1.05, 1.0, 0.82, 0.38, 1.85, 1.45], [330, 96, 1.42, 0.42, 1.0, 0.88, 1.65, 1.40], [540, 116, 1.78, 1.0, 0.5, 0.72, 1.95, 1.55], [660, 90, 1.22, 0.78, 0.54, 1.0, 1.75, 1.42], [940, 108, 1.62, 1.0, 0.84, 0.4, 1.9, 1.50], [1120, 98, 1.34, 0.44, 1.0, 0.88, 1.6, 1.38], [640, 628, 1.5, 1.0, 0.78, 0.36, 1.8, 1.45]].map(a => {
+          const w = rayAt(a[0], a[1], 1300);
+          return [w.x, w.z, 0, a[2], a[3], a[4], a[5], undefined, undefined, a[6], w.y - 110, a[7]];
+        });
+      }
+    }
     if (st === 'debrief' || !f) return scene;
     if (st === 'title' || st === 'hangar' || st === 'feats' || st === 'map' || st === 'school' || st === 'letters' || st === 'settings' || st === 'logbook' || st === 'league') {
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
@@ -663,6 +684,7 @@
       updateCamera(0.016); updateCamera(0.016);
     } else if (kind === 'landing') {
       AP.Mission.stageLanding(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = -0.21; G.lookPitch = 0; G.shotStaged = true;
+      G.ceremony = { apId: 'kestrel', t: 12 };
       updateCamera(0.016); updateCamera(0.016);
     } else if (kind === 'debrief') {
       AP.Mission.stageDebrief(G); G.state = 'debrief'; G.debriefSel = 0; G.cam = camDebriefBg();
@@ -703,6 +725,7 @@
       }
     }
     if (G.sortOpen && AP.Mission.tickMailSort) AP.Mission.tickMailSort(G, dt);
+    if (G.state === 'debrief' && G.report && G.report.finale && !G.epilogueShown) { G.epilogueShown = true; G.epilogueOpen = true; G.epilogueT = G.clock; }
     if (st === 'debrief' && G.report && G.replayPlaying) {
       G.replayT = Math.min(G.report.time, (G.replayT || 0) + dt * (G.replaySpeed || 1));
       if (G.replayT >= G.report.time) G.replayPlaying = false;
@@ -762,8 +785,27 @@
         AP.UI.text(ctx, pt, 640, 699, AP.font(700, 12), 'rgba(235,240,250,0.82)', 'center');
       } else {
         const hs = G.profile && G.profile.settings ? (G.profile.settings.hudScale || 1) : 1;
+        AP.UI.textBoost = G.profile && G.profile.settings && G.profile.settings.largeText ? 1.16 : 1;
         if (hs !== 1) { ctx.save(); ctx.translate(640 * (1 - hs), 360 * (1 - hs)); ctx.scale(hs, hs); AP.HUD.draw(ctx, G); ctx.restore(); }
         else AP.HUD.draw(ctx, G);
+        AP.UI.textBoost = 1;
+        if (G.ceremony && !G.photo) {
+          // A+ landing / arrival ceremony confetti: drifting multicoloured strips + golden glints across the frame
+          const cc = ['#ffd166', '#4df0cf', '#ff7eb6', '#9db8ff', '#fff3d6'], gt = G.time || 0;
+          ctx.save();
+          for (let k = 0; k < 64; k++) {
+            const sp = 70 + (k % 6) * 26, px = ((k * 211.7 + Math.sin(gt * 1.3 + k * 0.9) * 34) % 1300 + 1300) % 1300 - 10;
+            const py = ((gt * sp + k * 137.3) % 760 + 760) % 760 - 20;
+            ctx.save(); ctx.translate(px, py); ctx.rotate(gt * (2.2 + (k % 4) * 0.6) + k); ctx.globalAlpha = 0.86;
+            ctx.fillStyle = cc[k % cc.length]; ctx.fillRect(-5.2, -2.4, 10.4, 4.8); ctx.restore();
+          }
+          for (let k = 0; k < 14; k++) {
+            const tw = 0.5 + 0.5 * Math.sin(gt * 5.2 + k * 1.7), gx = ((k * 173.3 + 61) % 1210) + 35, gy = ((gt * (46 + (k % 4) * 14) + k * 181.1) % 680) + 20;
+            ctx.globalAlpha = 0.35 + 0.5 * tw; ctx.fillStyle = '#fff0c4';
+            ctx.beginPath(); ctx.arc(gx, gy, 2.2 + (k % 3) * 0.7, 0, 6.2832); ctx.fill();
+          }
+          ctx.restore();
+        }
         if (st === 'paused') AP.Screens.drawPause(ctx, G);
       }
     }

@@ -1340,8 +1340,10 @@
     const destAp = M.destAp || MS.apById(c.to);
     const chNowDone = MS.chapterDone(p, chInfo.idx);
     if (!chWasDone && chNowDone) MS.event(M, 'good', 'ev.chapterDone', { n: chInfo.idx + 1, name: AP.D(chInfo.def.name) });
+    const isFinale = !crashed && completed && c.id === 'aurora-crown' && onRunway; // Aurora Crown landed on a runway: finale celebration + Wren epilogue card
     const report = {
       contractIdx: G.contractIdx, c, time: M.time, par: c.par, grade, score, pts, max: maxPts, td,
+      finale: isFinale, epilogue: isFinale, celebration: isFinale,
       events: M.events.slice(), samples: M.samples.slice(), route: { items: M.items, fromId: c.from, toId: destAp.id, destId: destAp.id, diverted },
       crashed, crash: f.crash, landed, landedApId: M.landedAp ? M.landedAp.id : null, lines, total,
       feats: newFeats, moneyBefore: before.money, moneyAfter: after.money, bankAfter: p.money,
@@ -1558,7 +1560,7 @@
       chapter: { idx: 0, n: 1, of: D.CHAPTERS.length, complete: false, justCompleted: false, first: true, last: false, finale: false, epilogue: false },
       passenger: null, fuelGrade: 'avgas', fuelPrice: 1.2, tankered: false, reservePct: 14, auroraPhotos: [], auroraKp: MS.kpIndex(MS.todayStr(), 0),
       mailSort: { n: 0, pct: 0 }, planning: false, flightDay: 0, windDir: D.CONTRACTS[0].wind.dir, windKt: D.CONTRACTS[0].wind.kt, planeName: AP.D(D.PLANE_NAMES[0].name), planeReg: D.PLANE_NAMES[0].reg,
-      pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false
+      pb: { time: 292, prev: 295.2, delta: -3.2, isNew: true }, stormThreads: 1, daily: { date: 'DAILY', seed: 0, idx: 0 }, next: [1, 2, 3], staged: true, destAp, newUnlock: false, finale: false, epilogue: false, celebration: false
     };
     if (G.profile) {
       G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper']; G.profile.unlocked = 4;
