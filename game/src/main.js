@@ -247,21 +247,23 @@
     const k = rig.init ? U.expK(4.2, dt) : 1;
     rig.yaw = U.lerpAngle(rig.yaw, f.yaw, k);
     const ly = rig.yaw + G.lookYaw, lp = G.lookPitch;
-    // closer chase framing (plane reads larger on screen); staged scenes get a tighter, lower hero camera
+    // closer chase framing (plane reads large on screen); staged scenes get a tighter, lower hero camera
     const landShot = G.shotStaged && G.stageKind === 'landing';
-    const dist = (landShot ? 15.0 : (G.shotStaged ? 16.4 : 18.6)) + U.clamp(f.speed - 45, 0, 35) * (landShot ? 0.03 : 0.055);
-    const camH = landShot ? 3.0 : (G.shotStaged ? 4.1 : 4.7);
+    const flightShot = G.shotStaged && G.stageKind === 'flight';
+    const dist = (landShot ? 15.0 : flightShot ? 13.6 : 17.4) + U.clamp(f.speed - 45, 0, 35) * (landShot ? 0.03 : flightShot ? 0.035 : 0.05);
+    const camH = landShot ? 3.0 : flightShot ? 3.35 : 4.4;
     const ex = f.x - Math.sin(ly) * dist * Math.cos(lp * 0.7), ez = f.z + Math.cos(ly) * dist * Math.cos(lp * 0.7), ey = f.y + camH + lp * 13 + dist * Math.sin(lp * 0.7);
     const kp = rig.init ? U.expK(7.5, dt) : 1;
     rig.x = U.lerp(rig.x, ex, kp); rig.y = U.lerp(rig.y, ey, kp); rig.z = U.lerp(rig.z, ez, kp);
-    rig.fov = U.lerp(rig.fov, (landShot ? 56 : 60) + U.clamp((f.speed - 55) * 0.25, -5, 9), rig.init ? U.expK(2, dt) : 1);
+    rig.fov = U.lerp(rig.fov, (landShot ? 56 : flightShot ? 58 : 60) + U.clamp((f.speed - 55) * 0.25, -5, 9), rig.init ? U.expK(2, dt) : 1);
     rig.init = true;
     const sh = (f.shake || 0) * 0.4;
     const sx = (U.noise2(t * 23.1, 3.7) - 0.5) * 2 * sh, sy = (U.noise2(t * 19.3, 9.1) - 0.5) * 2 * sh;
     const fx = Math.sin(rig.yaw), fz = -Math.cos(rig.yaw), rx = Math.cos(rig.yaw), rz = Math.sin(rig.yaw);
     const eye = [rig.x + rx * sx + Math.sin(t * 0.55) * 0.12, rig.y + sy + Math.sin(t * 0.42 + 1) * 0.1, rig.z + rz * sx];
     const ahead = 13 + f.speed * 0.11;
-    const tgt = [f.x + fx * ahead, f.y + (landShot ? 1.35 : 1.7) + Math.sin(f.pitch) * 2.5 + (f.onGround ? 0.9 : 0), f.z + fz * ahead];
+    const tgtY = landShot ? 1.35 : flightShot ? 0.85 : 1.8;
+    const tgt = [f.x + fx * ahead, f.y + tgtY + Math.sin(f.pitch) * 2.5 + (f.onGround ? 0.9 : 0), f.z + fz * ahead];
     return AP.Camera.make(eye, tgt, [0, 1, 0], rig.fov, G.aspect, f.roll * 0.1);
   }
   function camCockpit(f) {
@@ -299,13 +301,17 @@
     const pl = {
       x: f.x, y: f.y, z: f.z, yaw: f.yaw, pitch: f.pitch, roll: f.roll, throttle: f.throttle, rpm: rpm,
       propAngle: f.propAngle || 0, gear: f.gear, flaps: f.flaps, rollIn: f.rollIn || 0, pitchIn: f.pitchIn || 0, yawIn: f.yawIn || 0,
-      landingLight: f.landingLight !== false, crashed: f.crashed, trails: f.trails
+      landingLight: f.landingLight !== false, crashed: f.crashed, trails: f.trails, title: !!titleLike
     };
     return pl;
   }
   function buildScene(dt) {
     const st = G.state, f = G.flight;
-    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null };
+    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0 };
+    // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
+    if (st === 'debrief') scene.surge = 0.92;
+    else if (st === 'title' || st === 'hangar' || st === 'feats') scene.surge = G.mission ? 1.0 : 0.5;
+    else if (G.mission) scene.surge = AP.Mission.surgeAt(G.mission.time, G.contractIdx).lvl;
     if (st === 'debrief' || !f) return scene;
     if (st === 'title' || st === 'hangar' || st === 'feats') {
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
@@ -343,7 +349,7 @@
       AP.Mission.stageTitle(G); G.state = 'title'; G.profile.selected = 0;
       G.camRig = null; updateCamera(0);
     } else if (kind === 'flight') {
-      AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.03; G.lookPitch = 0; G.shotStaged = true;
+      AP.Mission.stageFlight(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = 0.0; G.lookPitch = 0; G.shotStaged = true;
       updateCamera(0.016); updateCamera(0.016);
     } else if (kind === 'landing') {
       AP.Mission.stageLanding(G); G.state = 'flight'; G.viewMode = 'chase'; G.camRig = null; G.lookYaw = -0.21; G.lookPitch = 0; G.shotStaged = true;
@@ -378,6 +384,7 @@
     const ts = (now || 0) / 1000; let dt = G.last ? ts - G.last : 0.016; G.last = ts;
     if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
     G.dt = dt; G.clock += dt; G.time += dt * (G.state === 'paused' ? 0.15 : 1);
+    if (G.state === 'debrief') G.debriefT = (G.debriefT || 0) + dt; // drives the landing-grade stamp pop-in (also in staged shots)
     try {
       // Staged screenshot mode: the WebGL scene is rendered once; later rAF ticks only repaint the 2D HUD
       // (keeps the compositor presenting while virtual time fast-forwards on software rasterisers).

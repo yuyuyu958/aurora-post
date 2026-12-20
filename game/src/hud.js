@@ -229,6 +229,13 @@
       UI.text(ctx, r[0], 1150, y, AP.font(700, 10.5), C.teal, 'left'); UI.text(ctx, r[1], 1250, y, AP.font(700, 12.5), i === 1 && lowFuel ? C.red : C.cream, 'right');
       UI.bar(ctx, 1150, y + 5, 100, 7, r[2], r[3]);
     });
+    // aurora surge meter: live geomagnetic swell (brightens the curtains, surge gates earn a bonus)
+    const sgl = AP.Mission.surgeAt ? AP.Mission.surgeAt(M.time, g.contractIdx).lvl : 0, surging = sgl > 0.55;
+    UI.panel(ctx, 1142, 512, 116, 48, { r: 9, stroke: surging ? 'rgba(255,179,71,0.55)' : undefined });
+    UI.text(ctx, L('hud.aurora'), 1150, 527, AP.font(700, 10.5), C.teal, 'left');
+    UI.text(ctx, surging ? L('hud.surge') : sgl > 0.2 ? L('hud.active') : L('hud.calm'), 1250, 527, AP.font(700, 10.5), surging ? C.amberHi : C.dim, 'right');
+    UI.bar(ctx, 1150, 533, 100, 7, Math.max(0.06, sgl), surging ? C.amber : C.teal);
+    UI.text(ctx, surging ? L('hud.surgeHint') : L('hud.surgeGates', { n: M.surgeGates || 0 }), 1150, 552, AP.font(600, 9), surging ? C.amberHi : C.dim, 'left');
 
     // ---------- bottom strip: gear/flap/ice/dmg/brake lamps + wind ----------
     const landingMode = M.landing && !f.landed && !f.crashed && obj.kind === 'land';

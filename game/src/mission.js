@@ -106,6 +106,15 @@
     if (G.radio.length > 6) G.radio.shift();
   };
 
+  // ---------------- Aurora surge: a slow geomagnetic swell that brightens the northern lights ----------------
+  // 96 s cycle with a smooth peak window; each contract shifts the phase so sorties peak at different times.
+  // The live level drives the sky/sea/curtain brightness, the HUD AURORA meter and the surge-gate pay bonus.
+  MS.surgeAt = function (t, contractIdx) {
+    const cyc = 96, ph = ((((t + (contractIdx || 0) * 29) % cyc) + cyc) % cyc) / cyc;
+    const lvl = U.smooth(0.46, 0.62, ph) * (1 - U.smooth(0.82, 0.94, ph));
+    return { lvl, phase: ph };
+  };
+
   // ---------------- Sortie start ----------------
   MS.startSortie = function (G, idx, opts) {
     opts = opts || {};
@@ -123,7 +132,8 @@
       towerAnnounced: false, samples: [], events: [], lastSample: 0, intro: 6.5, finalizeTimer: 0,
       storm: c.storm ? { x: c.storm.x, z: c.storm.z, r: c.storm.r, intensity: c.storm.intensity, dx: c.storm.drift[0], dz: c.storm.drift[1] } : null,
       startDamage: damage, staged: !!opts.staged, flags: { icePeak: false, iceShed: false, dropPod: null }, dropCooldown: 0,
-      totalGates: route.gatesTotal, dropNeeded: route.dropsTotal, iceHint: false
+      totalGates: route.gatesTotal, dropNeeded: route.dropsTotal, iceHint: false,
+      surgeGates: 0, surgeUp: false, surgeBonus: 0
     };
     G.mission = M; G.flight.landingLight = true;
     G.radio = [];
@@ -213,6 +223,10 @@
     M.time += dt; M.lastSample += dt; M.dropCooldown = Math.max(0, M.dropCooldown - dt);
     if (M.intro > 0) M.intro -= dt;
     if (M.storm) { M.storm.x += M.storm.dx * dt; M.storm.z += M.storm.dz * dt; }
+    // aurora surge envelope: radio announces when the swell rises over the coast and when it eases off again
+    const surgeNow = MS.surgeAt(M.time, G.contractIdx).lvl;
+    if (!M.surgeUp && surgeNow > 0.55) { M.surgeUp = true; MS.radio(G, 'radio.surgeUp', {}); }
+    else if (M.surgeUp && surgeNow < 0.25) { M.surgeUp = false; MS.radio(G, 'radio.surgeDown', {}); }
     // control input from main; automatic gentle braking once landed / when parked
     const inp = { pitch: G.ctl.pitch, roll: G.ctl.roll, yaw: G.ctl.yaw, throttle: G.ctl.throttle, brake: G.ctl.brake };
     if (f.onGround) {
@@ -268,6 +282,12 @@
         const gateOff = Math.max(1, Math.round(dist * 0.35));
         MS.event(M, 'good', 'ev.gate', { n: M.ringsHit, t: M.totalGates, d: gateOff });
         MS.radio(G, 'radio.gate', { n: M.ringsHit, t: M.totalGates, d: gateOff });
+        if (dist < 1.5) MS.radio(G, 'radio.thread', {}); // dead-centre juice
+        if (surgeNow > 0.55) {
+          M.surgeGates++;
+          MS.event(M, 'good', 'ev.surgeGate', { n: M.surgeGates });
+          MS.radio(G, 'radio.surgeGate', { n: M.surgeGates });
+        }
         G.toast('ring');
         M.idx++;
         if (M.items[M.idx].type === 'land') {
@@ -334,6 +354,7 @@
       lines.push({ key: tb >= 0 ? 'pay.time' : 'pay.timeOver', amt: Math.round(base * tb), args: { p: Math.round(Math.abs(tb) * 100) } });
       if (landed && td) { const lm = F.gradeMult[td.grade] || 0; const la = Math.round(base * lm); if (la !== 0) lines.push({ key: 'pay.landing', amt: la, args: { g: td.grade } }); }
       if (ringsHit > 0) lines.push({ key: 'pay.gates', amt: Math.round(base * (cleanGates ? 0.02 : 0.01) * ringsHit), args: { n: ringsHit, t: totalGates } });
+      if (M.surgeGates > 0) { M.surgeBonus = Math.round(base * 0.02 * M.surgeGates); lines.push({ key: 'pay.surge', amt: M.surgeBonus, args: { n: M.surgeGates } }); }
       if (dropNeeded > 0 && dropOk) lines.push({ key: 'pay.drop', amt: Math.round(base * (0.03 + 0.018 * M.dropsBull)) });
       if (M.diverted || M.landedOther) lines.push({ key: 'pay.divert', amt: -Math.round(base * 0.25) });
       const dmgDelta = Math.max(0, f.damage - M.startDamage);
@@ -389,6 +410,7 @@
       feats: newFeats, moneyBefore: before.money, moneyAfter: after.money, bankAfter: p.money,
       rankBefore: before.rank, rankAfter: after.rank, rankUp: after.rank > before.rank,
       cleanGates, ringsHit, totalGates, dropsOk: M.dropsOk, dropNeeded, diverted, rough: !!(td && td.rough), fuelLeft: f.fuel,
+      surgeGates: M.surgeGates || 0, surgeBonus: M.surgeBonus || 0,
       next, staged: !!G.shotStaged, destAp, newUnlock: after.unlocked > before.unlocked
     };
     G.report = report; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;
@@ -439,7 +461,8 @@
     baseWind(f, c.wind);
     M.time = st.time; M.idx = 1; M.phase = 'route'; M.landing = false; M.ringsHit = 1; M.samples = []; M.intro = 0; M.dropPod = null; M.towerAnnounced = false;
     M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
-    G.radio = [{ key: 'radio.ground', args: { rwy: '02', wd: 250, wk: '06' }, t: 0 }, { key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.aurora', args: {}, t: 112 }];
+    G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.thread', args: {}, t: 41 }, { key: 'radio.surgeUp', args: {}, t: 112 }];
+    M.surgeGates = 1; M.surgeUp = true; // staged at t=168 s, right on the crest of the aurora surge
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
     const r1 = M.items[1];
     r1.x = f.x + fwd[0] * 268 + right[0] * 17; r1.z = f.z + fwd[1] * 268 + right[1] * 17; r1.y = f.y + 8.5; r1.nx = fwd[0]; r1.nz = fwd[1];
@@ -456,7 +479,8 @@
     M.landing = true;
     MS.event(M, 'good', 'ev.gateAll', { n: M.totalGates });
     MS.event(M, 'info', 'ev.tower', { rwy: dst.rwyNum, ap: AP.D(dst.name) });
-    G.radio = [{ key: 'radio.gate', args: { n: M.totalGates, t: M.totalGates, d: 3 }, t: 104 }, { key: 'radio.aurora', args: {}, t: 128 }, { key: 'radio.tower', args: { ap: AP.D(dst.name), rwy: dst.rwyNum }, t: 210 }];
+    G.radio = [{ key: 'radio.course', args: { ap: AP.D(dst.name) }, t: 104 }, { key: 'radio.surgeUp', args: {}, t: 128 }, { key: 'radio.tower', args: { ap: AP.D(dst.name), rwy: dst.rwyNum }, t: 210 }];
+    M.surgeGates = 3; M.surgeUp = true; // staged at t=252 s, also inside the surge crest
     const d = st.dist;
     f.x = dst.thrX - dst.dirx * d + dst.rx * st.lat; f.z = dst.thrZ - dst.dirz * d + dst.rz * st.lat;
     f.y = dst.elev + AP.PLANE_H + 0.4 + d * Math.tan(U.rad(3.1)); // shallow 3.1 deg glide: PAPI reads 2 white / 2 red even close in
@@ -508,6 +532,7 @@
       { t: 0, type: 'info', key: 'ev.start', args: { ap: AP.D(from.name), rwy: from.rwyNum } },
       { t: 41, type: 'good', key: 'ev.gate', args: { n: 1, t: totalGates, d: 4 } },
       { t: 92, type: 'good', key: 'ev.gate', args: { n: 3, t: totalGates, d: 5 } },
+      { t: 95, type: 'good', key: 'ev.surgeGate', args: { n: 2 } },
       { t: 170, type: 'good', key: 'ev.gateAll', args: { n: totalGates } },
       { t: 205, type: 'info', key: 'ev.tower', args: { rwy: to.rwyNum, ap: AP.D(to.name) } },
       { t: 283, type: 'info', key: 'ev.touchdown', args: { ap: AP.D(to.name), sink: '1.3', side: '6.8', sideDir: AP.L('dir.right') } },
@@ -518,7 +543,8 @@
       { key: 'pay.time', amt: 72, args: { p: 15 } },
       { key: 'pay.landing', amt: 86, args: { g: 'A' } },
       { key: 'pay.gates', amt: 48, args: { n: totalGates, t: totalGates } },
-      { key: 'pay.fuel', amt: -51, args: {} }
+      { key: 'pay.surge', amt: 19, args: { n: 2 } },
+      { key: 'pay.fuel', amt: -70, args: {} }
     ];
     const report = {
       contractIdx: idx, c, time: T_, par: c.par, grade: 'A', score: 86, pts, max: maxPts, td, events, samples,
@@ -526,7 +552,7 @@
       crashed: false, crash: null, landed: true, landedApId: 'kestrel', lines, total: 635,
       feats: ['first_light', 'greased', 'gate_runner'], moneyBefore: 300, moneyAfter: 935, bankAfter: 935,
       rankBefore: 0, rankAfter: 0, rankUp: false, cleanGates: true, ringsHit: totalGates, totalGates, dropsOk: 0, dropNeeded: 0,
-      diverted: false, rough: false, fuelLeft: 66, next: [1, 2, 3], staged: true, destAp, newUnlock: false
+      diverted: false, rough: false, fuelLeft: 66, surgeGates: 2, surgeBonus: 19, next: [1, 2, 3], staged: true, destAp, newUnlock: false
     };
     if (G.profile) { G.profile.stats.pay = 635; G.profile.money = 935; G.profile.done = ['first-light']; G.profile.feats = ['first_light', 'greased', 'gate_runner']; G.profile.unlocked = 4; }
     G.report = report; G.mission = null; G.flight = null; G.state = 'debrief'; G.debriefSel = 0; G.debriefT = 0;

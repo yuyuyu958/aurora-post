@@ -75,7 +75,7 @@ attribute vec2 aPos; varying vec2 vP; void main(){ vP = aPos; gl_Position = vec4
 precision highp float;
 varying vec2 vP;
 uniform vec3 uFwd, uRight, uUp, uMoonDir, uMoonCol, uFogCol; uniform vec2 uSunDir, uStormDir;
-uniform float uTanHalf, uAspect, uTime, uStorm, uStormAmt, uFlash;
+uniform float uTanHalf, uAspect, uTime, uStorm, uStormAmt, uFlash, uAur;
 float hash(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 void main(){
   vec3 dir = normalize(uFwd + uRight * (vP.x * uAspect * uTanHalf) + uUp * (vP.y * uTanHalf));
@@ -92,10 +92,13 @@ void main(){
   float sAz = pow(max(dot(dh, uStormDir), 0.0), 2.0) * smoothstep(0.62, 0.0, hh);
   col = mix(col, vec3(0.03, 0.038, 0.07), clamp(sAz * uStormAmt, 0.0, 0.85));
   col += vec3(0.55, 0.65, 0.92) * uFlash * (0.25 + 0.75 * sAz);
-  // aurora haze to the north
+  // aurora haze to the north: broad green-teal airglow plus a violet crown that swells with each geomagnetic surge
   float north = max(dot(dh, vec2(0.0, -1.0)), 0.0);
   float ag = pow(north, 2.0) * exp(-abs(hh - 0.27) * 7.0);
-  col += vec3(0.04, 0.36, 0.28) * ag * (0.5 + 0.35 * sin(dir.x * 7.0 + uTime * 0.25)) * (1.0 - uStorm * 0.6);
+  float aBoost = 0.55 + 1.0 * uAur;
+  col += vec3(0.04, 0.36, 0.28) * ag * aBoost * (0.5 + 0.35 * sin(dir.x * 7.0 + uTime * 0.25)) * (1.0 - uStorm * 0.6);
+  col += vec3(0.26, 0.10, 0.40) * ag * uAur * 0.65 * smoothstep(0.22, 0.62, hh) * (0.55 + 0.45 * sin(dir.x * 3.1 + uTime * 0.18 + 1.3)) * (1.0 - uStorm * 0.6);
+  col += vec3(0.05, 0.26, 0.22) * pow(north, 1.4) * exp(-hh * 5.0) * uAur * 0.35 * (1.0 - uStorm * 0.6);
   col = mix(col, uFogCol, smoothstep(0.0, -0.035, h));
   // stars
   vec3 sd = dir * 190.0; vec3 cell = floor(sd); vec3 f = fract(sd) - 0.5;
@@ -120,7 +123,7 @@ void main(){ vW = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
   const FS_SEA = `
 precision highp float;
 varying vec3 vW;
-uniform float uTime, uFog, uStorm; uniform vec3 uCam, uMoonDir, uMoonCol, uFogCol; uniform vec3 uShallow[8];
+uniform float uTime, uFog, uStorm, uAur; uniform vec3 uCam, uMoonDir, uMoonCol, uFogCol; uniform vec3 uShallow[8];
 void main(){
   vec2 w = vW.xz; float t = uTime; float chop = 1.0 + uStorm * 0.9;
   vec2 g = vec2(0.0);
@@ -137,11 +140,14 @@ void main(){
   float skyN = max(dot(normalize(R.xz + vec2(1e-4, 1e-4)), vec2(0.0, -1.0)), 0.0);
   vec3 col = mix(vec3(0.012, 0.038, 0.09), skyRef + vec3(0.03, 0.20, 0.19) * pow(skyN, 3.0) * exp(-max(R.y, 0.0) * 4.0) * 0.75, clamp(fres * 0.82, 0.0, 1.0));
   // aurora reflected in the water: soft teal/violet vertical shimmer columns under the northern lights
-  float cols = 0.55 + 0.45 * sin(w.x * 0.030 + t * 0.30 + sin(w.x * 0.011 + t * 0.08) * 1.3);
-  vec3 aurTint = mix(vec3(0.04, 0.72, 0.58), vec3(0.40, 0.28, 0.84), smoothstep(-0.2, 0.9, 0.5 + 0.5 * sin(w.x * 0.009 - t * 0.10 + w.y * 0.004)));
+  float cols = 0.50 + 0.50 * sin(w.x * 0.030 + t * 0.30 + sin(w.x * 0.011 + t * 0.08) * 1.3);
+  float cols2 = 0.5 + 0.5 * sin(w.y * 0.085 - w.x * 0.021 + t * 0.75);
+  vec3 aurTint = mix(vec3(0.04, 0.74, 0.58), vec3(0.42, 0.28, 0.86), smoothstep(-0.2, 0.9, 0.5 + 0.5 * sin(w.x * 0.009 - t * 0.10 + w.y * 0.004)));
   // fade out right at the horizon so the reflection reads as shimmering columns instead of a hard bright band
-  float aurBand = pow(skyN, 2.0) * exp(-max(R.y, 0.0) * 4.5) * smoothstep(0.015, 0.10, R.y) * (0.35 + 0.65 * fres) * (0.35 + 0.65 * cols);
-  col += aurTint * aurBand * 0.40 * (1.0 - uStorm * 0.6);
+  float aurBand = pow(skyN, 2.2) * exp(-max(R.y, 0.0) * 4.2) * smoothstep(0.015, 0.095, R.y) * (0.35 + 0.65 * fres) * (0.30 + 0.70 * cols) * (0.72 + 0.28 * cols2);
+  col += aurTint * aurBand * (0.40 + 0.36 * uAur) * (1.0 - uStorm * 0.6);
+  // wide green veil across the whole northern water surface when the surge peaks
+  col += vec3(0.06, 0.48, 0.40) * pow(skyN, 1.5) * exp(-max(R.y, 0.0) * 3.4) * smoothstep(0.01, 0.09, R.y) * 0.16 * uAur * (1.0 - uStorm * 0.6);
   // moon path: calm wide streak, slow breathing, restrained hot core (no high-frequency sparkle)
   float md = max(dot(R, uMoonDir), 0.0);
   float streak = pow(md, 52.0) * 0.58 + pow(md, 14.0) * 0.075;
@@ -168,20 +174,27 @@ attribute vec3 aPos; attribute vec2 aUV; uniform mat4 uVP; varying vec2 vUV;
 void main(){ vUV = aUV; gl_Position = uVP * vec4(aPos, 1.0); }`;
   const FS_AUR = `
 precision highp float;
-varying vec2 vUV; uniform float uTime, uFade;
+varying vec2 vUV; uniform float uTime, uFade, uSurge;
 void main(){
   float u = vUV.x, v = vUV.y;
-  float fold = 0.5 + 0.5 * sin(u * 10.0 + uTime * 0.22 + sin(u * 3.0 + uTime * 0.1) * 1.8 + v * 1.8);
-  float fold2 = 0.5 + 0.5 * sin(u * 4.6 - uTime * 0.14 + 1.7 + v * 0.6);
-  float waves = 0.10 + 0.90 * smoothstep(0.30, 0.82, fold * (0.45 + 0.75 * fold2) * 1.55);
-  // softened rays (lower contrast, two beating frequencies) tame saturated banding near the top of the curtains
-  float rays = 0.72 + 0.20 * sin(u * 62.0 + v * 4.0 + uTime * 0.8) * sin(u * 23.0 - uTime * 0.45 + v * 2.5)
-             + 0.08 * sin(u * 19.0 + v * 2.0 + uTime * 0.35);
-  float edge = smoothstep(0.0, 0.05, v) * pow(1.0 - v, 1.02);
+  // slow, broad ribbons folded over each other with finer ripples riding on top
+  float fold = 0.5 + 0.5 * sin(u * 9.0 + uTime * 0.22 + sin(u * 3.1 + uTime * 0.10) * 1.9 + v * 1.6);
+  float fold2 = 0.5 + 0.5 * sin(u * 4.4 - uTime * 0.15 + 1.7 + sin(u * 1.9 + uTime * 0.07) * 1.2 + v * 0.5);
+  float waves = 0.17 + 0.83 * smoothstep(0.28, 0.80, fold * (0.42 + 0.80 * fold2) * 1.62);
+  // vertical rays: several beating frequencies, strongest near the lower hem so they read as curtain folds from below
+  float rays = 0.58 + 0.26 * sin(u * 86.0 + v * 3.2 + uTime * 0.75) * sin(u * 29.0 - uTime * 0.42 + v * 2.1)
+             + 0.17 * sin(u * 37.0 + v * 1.5 - uTime * 0.55) + 0.10 * sin(u * 131.0 + uTime * 0.9);
+  rays = clamp(rays * (1.14 - 0.32 * v), 0.0, 1.35);
+  float edge = smoothstep(0.0, 0.035, v) * pow(1.0 - v, 1.06);
   float alpha = clamp(waves * rays, 0.0, 1.0) * edge * uFade;
-  vec3 cLow = vec3(0.13, 0.95, 0.68), cMid = vec3(0.24, 0.80, 0.94), cTop = vec3(0.70, 0.40, 0.94);
-  vec3 col = mix(cLow, cMid, smoothstep(0.0, 0.3, v)); col = mix(col, cTop, smoothstep(0.36, 0.82, v));
-  gl_FragColor = vec4(col * (0.88 + 0.40 * rays), clamp(alpha * 1.2, 0.0, 1.0));
+  // hot green hem, teal body, violet crown with a pink upper rim
+  vec3 cLow = vec3(0.16, 1.00, 0.55), cMid = vec3(0.10, 0.80, 0.98), cTop = vec3(0.62, 0.30, 1.00), cPink = vec3(0.96, 0.36, 0.78);
+  vec3 col = mix(cLow, cMid, smoothstep(0.02, 0.30, v)); col = mix(col, cTop, smoothstep(0.34, 0.78, v));
+  col = mix(col, cPink, smoothstep(0.72, 1.0, v) * 0.40);
+  float hem = exp(-v * 20.0) * (0.35 + 0.65 * waves);
+  col += vec3(0.18, 0.66, 0.34) * hem;
+  float gain = 0.86 + 0.32 * rays + 0.30 * uSurge;
+  gl_FragColor = vec4(col * gain, clamp(alpha * (1.04 + 0.34 * uSurge), 0.0, 1.0));
 }`;
   const VS_SPR = `
 precision highp float;
@@ -241,8 +254,9 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
   function buildAurora() {
     Q.aurTri = [];
     const curtains = [
-      { z: -9200, a: 1050, y: 1900, h: 2600, seed: 0.0 }, { z: -8300, a: 1500, y: 2150, h: 2000, seed: 1.3 },
-      { z: -7500, a: 950, y: 1850, h: 1800, seed: 2.1 }, { z: -10200, a: 1200, y: 2500, h: 2800, seed: 3.4 }
+      { z: -9200, a: 1050, y: 1900, h: 2700, seed: 0.0 }, { z: -8300, a: 1500, y: 2100, h: 2200, seed: 1.3 },
+      { z: -7500, a: 950, y: 1850, h: 1900, seed: 2.1 }, { z: -10200, a: 1200, y: 2500, h: 2900, seed: 3.4 },
+      { z: -6900, a: 1350, y: 1700, h: 2300, seed: 4.2 }, { z: -11600, a: 1500, y: 2650, h: 3600, seed: 5.1 }
     ];
     const pos = [], uv = [], N = 64, X0 = -13500, X1 = 13500;
     curtains.forEach(c => {
@@ -391,8 +405,9 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     const moonCol = [0.66 * (1 - fogMix * 0.35), 0.75 * (1 - fogMix * 0.35), 0.95 * (1 - fogMix * 0.35)];
     const warmCol = [(0.46 * (1 - fogMix * 0.6) + flash * 0.3), 0.24 * (1 - fogMix * 0.6) + flash * 0.32, 0.10 * (1 - fogMix * 0.6) + flash * 0.4];
     const fillDim = (1 - fogMix * 0.35) * (1 - inside * 0.45);
-    const fillCol = [(0.23 * fillDim + flash * 0.25), (0.39 * fillDim + flash * 0.28), (0.49 * fillDim + flash * 0.34)];
-    const env = { fogCol, fogD, amb, moonCol, warmCol, fillCol, inside, inCloud, flash, stormAmt };
+    const surge = U.sat(scene.surge === undefined ? 0 : scene.surge); // 0..1 aurora surge level (from mission)
+    const fillCol = [(0.23 - 0.02 * surge) * fillDim + flash * 0.25, (0.39 + 0.06 * surge) * fillDim + flash * 0.28, (0.49 + 0.06 * surge) * fillDim + flash * 0.34];
+    const env = { fogCol, fogD, amb, moonCol, warmCol, fillCol, inside, inCloud, flash, stormAmt, surge };
     scene._env = env;
 
     // ---- 1. sky ----
@@ -404,7 +419,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     gl.uniform3fv(skyP.u.uFogCol, fogCol); gl.uniform2fv(skyP.u.uSunDir, SUNSET); gl.uniform2fv(skyP.u.uStormDir, stormAz);
     gl.uniform1f(skyP.u.uTanHalf, Math.tan(U.rad(cam.fov) * 0.5)); gl.uniform1f(skyP.u.uAspect, cam.aspect);
     gl.uniform1f(skyP.u.uTime, t); gl.uniform1f(skyP.u.uStorm, U.sat(inside + inCloud * 0.4));
-    gl.uniform1f(skyP.u.uStormAmt, stormAmt); gl.uniform1f(skyP.u.uFlash, flash);
+    gl.uniform1f(skyP.u.uStormAmt, stormAmt); gl.uniform1f(skyP.u.uFlash, flash); gl.uniform1f(skyP.u.uAur, surge);
     if (!AP.DBG || AP.DBG.indexOf('k') < 0) gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
 
@@ -414,7 +429,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     gl.bindBuffer(gl.ARRAY_BUFFER, Q.sea); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.uniformMatrix4fv(seaP.u.uVP, false, cam.vp); gl.uniform3fv(seaP.u.uCam, cam.eye);
     gl.uniform3fv(seaP.u.uMoonDir, MOON); gl.uniform3fv(seaP.u.uMoonCol, moonCol); gl.uniform3fv(seaP.u.uFogCol, fogCol);
-    gl.uniform1f(seaP.u.uFog, fogD); gl.uniform1f(seaP.u.uTime, t); gl.uniform1f(seaP.u.uStorm, U.sat(inside * 0.8 + inCloud * 0.4));
+    gl.uniform1f(seaP.u.uFog, fogD); gl.uniform1f(seaP.u.uTime, t); gl.uniform1f(seaP.u.uStorm, U.sat(inside * 0.8 + inCloud * 0.4)); gl.uniform1f(seaP.u.uAur, surge);
     const shFlat = new Float32Array(24); D.SHALLOW.forEach((s, i) => { shFlat[i * 3] = s[0]; shFlat[i * 3 + 1] = s[1]; shFlat[i * 3 + 2] = s[2]; });
     gl.uniform3fv(seaP.u.uShallow, shFlat);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -465,7 +480,8 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     }
     // aircraft, with a stronger amber apron-light rim so the airframe reads warmly at dusk
     if (pl) {
-      gl.uniform3f(lit.u.uWarmCol, Math.min(1.0, warmCol[0] * 1.75 + 0.16), Math.min(0.56, warmCol[1] * 1.75 + 0.07), Math.min(0.24, warmCol[2] * 1.75 + 0.03));
+      const wb = pl.title ? 2.65 : 2.05; // title-screen hero gets an extra warm rim so the airframe pops off the dark sky
+      gl.uniform3f(lit.u.uWarmCol, Math.min(1.0, warmCol[0] * wb + 0.2), Math.min(0.66, warmCol[1] * wb + 0.10), Math.min(0.30, warmCol[2] * wb + 0.04));
       R.drawPlane(scene, pl, P, env);
       gl.uniform3fv(lit.u.uWarmCol, warmCol);
     }
@@ -492,6 +508,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     gl.bindBuffer(gl.ARRAY_BUFFER, Q.aurora.uv); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
     gl.uniformMatrix4fv(aurP.u.uVP, false, cam.vp); gl.uniform1f(aurP.u.uTime, t);
     gl.uniform1f(aurP.u.uFade, U.clamp(1 - inside * 0.75 - inCloud * 0.4 + flash * 0.3, 0.15, 1.15));
+    gl.uniform1f(aurP.u.uSurge, surge);
     if (!AP.DBG || AP.DBG.indexOf('a') < 0) gl.drawArrays(gl.TRIANGLES, 0, Q.aurora.count);
     gl.depthMask(true); gl.disable(gl.BLEND);
 
@@ -517,7 +534,7 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         const side = U.vnorm(U.vcross(dir, U.vsub(cam.eye, [p.x, p.y, p.z])));
         const w = (wing ? 0.22 + 0.55 * t : 0.16 + 0.8 * t) * (wing ? 1 : 1.25);
         const L = [p.x - side[0] * w, p.y - side[1] * w, p.z - side[2] * w], Rr = [p.x + side[0] * w, p.y + side[1] * w, p.z + side[2] * w];
-        const a = (wing ? 0.20 : 0.11) * Math.pow(1 - t, 1.3) * Math.min(1, t * 9 + 0.25);
+        const a = (wing ? 0.26 : 0.20) * Math.pow(1 - t, 1.3) * Math.min(1, t * 9 + 0.25);
         if (prevL && n < 4 * 2 * 56 * 6 - 6) {
           const quad = [[prevL, prevA], [prevR, prevA], [Rr, a], [prevL, prevA], [Rr, a], [L, a]];
           for (let q = 0; q < 6; q++) { const o = n * 7, v = quad[q][0]; D_[o] = v[0]; D_[o + 1] = v[1]; D_[o + 2] = v[2]; D_[o + 3] = cr; D_[o + 4] = cg; D_[o + 5] = cb; D_[o + 6] = quad[q][1]; n++; }
@@ -621,6 +638,12 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         const d = 300, x = destAp.thrX - destAp.dirx * d + destAp.rx * k * 13, z = destAp.thrZ - destAp.dirz * d + destAp.rz * k * 13;
         sp('mark', x, destAp.elev + 1.6, z, 4.4, 0.02, 0.04, 0.09, 0.55, 0);
         sp('glow', x, destAp.elev + 1.6, z, 4.8, 0.92, 0.96, 1.0, 0.9, 0);
+        sp('glow', x, destAp.elev + 1.6, z, 15, 0.82, 0.9, 1.0, 0.16, 0); // soft halo so the approach lead-in reads from afar
+      }
+      // warm halo bloom around both rows of runway edge lights (soft halo, the crisp lamp sprites stay on top)
+      for (let u = -destAp.len / 2; u <= destAp.len / 2 + 1; u += 30) for (let s = -1; s <= 1; s += 2) {
+        const ex = destAp.x + destAp.dirx * u + destAp.rx * s * (destAp.wid / 2 + 2.2), ez = destAp.z + destAp.dirz * u + destAp.rz * s * (destAp.wid / 2 + 2.2);
+        sp('glow', ex, destAp.elev + 0.95, ez, 16, 1.0, 0.78, 0.46, 0.17, 0);
       }
       // PAPI: four units left of the runway, white when above their transition angle, red when below
       if (pl) {
@@ -659,6 +682,11 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         const bp = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * 3.4 + 0.5), 2);
         w = lp(nav.top); sp('glow', w[0], w[1], w[2], 0.55, 1.0, 0.2, 0.12, bp, 0);
         w = lp(nav.belly); sp('glow', w[0], w[1], w[2], 0.5, 1.0, 0.2, 0.12, bp * 0.8, 0);
+        // subtle engine exhaust plume: warm-grey puffs thinning out behind each nacelle (lit by the afterglow/nav lamps)
+        if (rpm > 0.3) for (let s = -1; s <= 1; s += 2) for (let k = 0; k < 5; k++) {
+          const q = lp([s * 2.72, 0.12, 1.55 + k * 1.15]);
+          sp('soft', q[0], q[1] + k * 0.06, q[2], 0.85 + k * 0.55, 0.74, 0.66, 0.58, (0.20 - k * 0.032) * (0.45 + 0.55 * rpm), 0);
+        }
         // prop blur discs (translucent, sized to the prop radius)
         const blurA = (0.20 + 0.42 * U.sat(rpm * 1.15)) * (scene.viewMode === 'cockpit' ? 0.55 : 1);
         AP.World.plane.props.forEach(pc => {

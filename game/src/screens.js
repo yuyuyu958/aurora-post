@@ -380,7 +380,7 @@
     const r = g.report; if (!r) return;
     const c = r.c, t = g.time, p = g.profile;
     // veil: deep indigo with a hint of live aurora behind
-    const vg = ctx.createLinearGradient(0, 0, 0, 720); vg.addColorStop(0, 'rgba(5,8,25,0.44)'); vg.addColorStop(0.5, 'rgba(5,8,25,0.63)'); vg.addColorStop(1, 'rgba(4,6,20,0.80)');
+    const vg = ctx.createLinearGradient(0, 0, 0, 720); vg.addColorStop(0, 'rgba(5,8,25,0.26)'); vg.addColorStop(0.5, 'rgba(5,8,25,0.46)'); vg.addColorStop(1, 'rgba(4,6,20,0.68)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, 1280, 720);
     // ---- header ----
     UI.emblem(ctx, 42, 36, 18);
@@ -426,7 +426,17 @@
       UI.text(ctx, L('db.grade'), 488, 98, FONT(700, 13), C.amber, 'left');
       UI.text(ctx, L('db.score', { n: r.score }), 820, 98, FONT(700, 12), C.teal, 'right');
       const gc = UI.gradeColor(r.grade);
-      ctx.save(); ctx.shadowColor = gc; ctx.shadowBlur = 26;
+      // stamp-style pop-in: the grade letter drops onto the card (overshoot → settle) inside a rotated double-line ring
+      const stK = U.sat((g.debriefT === undefined ? 1 : g.debriefT) / 0.26), stE = 1 - Math.pow(1 - stK, 3);
+      const stSc = 1 + 0.55 * Math.pow(1 - stE, 2), stA = U.sat(stK * 1.6), stampA = U.sat((stK - 0.2) / 0.55) * (0.72 + 0.28 * stE);
+      if (stampA > 0.01) {
+        ctx.save(); ctx.translate(546, 194); ctx.rotate(-0.085); ctx.globalAlpha = stampA; ctx.strokeStyle = gc;
+        UI.rrect(ctx, -58, -66, 116, 132, 12); ctx.lineWidth = 2.6; ctx.stroke();
+        UI.rrect(ctx, -52, -60, 104, 120, 8); ctx.lineWidth = 1; ctx.globalAlpha = stampA * 0.5; ctx.stroke();
+        ctx.restore();
+      }
+      ctx.save(); ctx.globalAlpha = stA; ctx.translate(530, 205); ctx.scale(stSc, stSc); ctx.translate(-530, -205);
+      ctx.shadowColor = gc; ctx.shadowBlur = 26 + 18 * (1 - stE);
       UI.text(ctx, r.grade, 494, 248, FONT(900, r.grade.length > 1 ? 118 : 140), gc, 'left');
       ctx.restore();
       UI.text(ctx, L('db.touchdown'), 652, 128, FONT(700, 10.5), C.teal, 'left');
@@ -452,23 +462,23 @@
     }
     UI.panel(ctx, 468, 414, 370, 198, { r: 11 });
     UI.text(ctx, L('db.events'), 486, 438, FONT(700, 13), C.amber, 'left');
-    const evs = r.events.slice(0, 7), evCol = { info: C.amberHi, good: C.teal, warn: C.amber, bad: C.red };
+    const evs = r.events.slice(0, 8), evCol = { info: C.amberHi, good: C.teal, warn: C.amber, bad: C.red };
     evs.forEach((e, i) => {
-      const yy = 460 + i * 21.5, col = evCol[e.type] || C.cream;
-      ctx.beginPath(); ctx.arc(491, yy - 4, 3.2, 0, 6.2832); ctx.fillStyle = col; ctx.fill();
-      UI.text(ctx, U.fmtTime(e.t), 501, yy, FONT(700, 11.5, 'm'), C.teal, 'left');
-      UI.text(ctx, UI.ellipsis(ctx, L(e.key, e.args), 286, FONT(600, 12, 'b')), 550, yy, FONT(600, 12, 'b'), col === C.red ? '#ffc9c2' : C.cream, 'left');
+      const yy = 459 + i * 19.2, col = evCol[e.type] || C.cream;
+      ctx.beginPath(); ctx.arc(491, yy - 4, 3.1, 0, 6.2832); ctx.fillStyle = col; ctx.fill();
+      UI.text(ctx, U.fmtTime(e.t), 500, yy, FONT(700, 11.2, 'm'), C.teal, 'left');
+      UI.text(ctx, UI.ellipsis(ctx, L(e.key, e.args), 288, FONT(600, 11.6, 'b')), 548, yy, FONT(600, 11.6, 'b'), col === C.red ? '#ffc9c2' : C.cream, 'left');
     });
     // ---- col 3: pay ledger + feats ----
     UI.panel(ctx, 850, 72, 406, 338, { r: 11 });
     UI.text(ctx, L('db.pay'), 868, 96, FONT(700, 13), C.amber, 'left');
     UI.text(ctx, AP.D(c.name), 1238, 96, FONT(600, 11.5), C.dim, 'right');
-    const lines = r.lines.slice(0, 7);
+    const lines = r.lines.slice(0, 8);
     lines.forEach((ln, i) => {
-      const yy = 128 + i * 25, neg = ln.amt < 0, zero = ln.amt === 0;
-      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 262, FONT(600, 13, 'b')), 868, yy, FONT(600, 13, 'b'), zero ? C.dim : C.cream, 'left');
-      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, 14.5), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
-      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 6, 370, 1);
+      const yy = 122 + i * 21.6, neg = ln.amt < 0, zero = ln.amt === 0;
+      UI.text(ctx, UI.ellipsis(ctx, L(ln.key, ln.args), 268, FONT(600, 12.5, 'b')), 868, yy, FONT(600, 12.5, 'b'), zero ? C.dim : C.cream, 'left');
+      UI.text(ctx, zero ? (neg ? '−' : '+') + '0 c' : (neg ? '−' : '+') + U.comma(Math.abs(ln.amt)) + ' c', 1238, yy, FONT(700, 14), zero ? C.dim : neg ? '#ffb08e' : C.amberHi, 'right');
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(868, yy + 5, 370, 1);
     });
     ctx.fillStyle = 'rgba(255,179,71,0.35)'; ctx.fillRect(868, 300, 370, 1.4);
     UI.text(ctx, L('pay.total'), 868, 327, FONT(700, 12.5), C.amber, 'left');
