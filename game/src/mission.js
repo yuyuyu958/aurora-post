@@ -14,10 +14,18 @@
   MS.newProfile = function () {
     return {
       money: 300, unlocked: D.START_UNLOCK, selected: 0, fuelLoad: 100, damage: 0,
-      upgrades: { tanks: false, deice: false, engine: false, gear: false, lamps: false },
+      upgrades: { engine: 0, gear: 0, deice: 0, tanks: 0, lamps: 0 },
       settings: Object.assign({}, D.SETTINGS_DEFAULT), pb: {},
-      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '' }, lang: 'en', sound: true
+      feats: [], done: [], lessons: [], best: {}, stats: { flights: 0, landings: 0, pay: 0, bestGrade: '', festival: 0, pbBeats: 0, whiteouts: 0 }, lang: 'en', sound: true
     };
+  };
+  // Upgrade tiers: accept legacy booleans (true -> tier 1) and clamp to 0..3.
+  MS.upTier = function (p, id) { const v = p && p.upgrades ? p.upgrades[id] : 0; return typeof v === 'number' ? Math.max(0, Math.min(D.MAX_TIER || 3, Math.floor(v))) : (v ? 1 : 0); };
+  MS.upCost = function (u, tier) { return u.costs[Math.min(2, Math.max(0, tier | 0))]; };
+  MS.ensureUpgrades = function (p) {
+    if (!p.upgrades) p.upgrades = {};
+    (D.UPGRADES || []).forEach(u => { p.upgrades[u.id] = MS.upTier(p, u.id); });
+    return p.upgrades;
   };
   MS.ensureSettings = function (p) {
     if (!p.settings) p.settings = Object.assign({}, D.SETTINGS_DEFAULT);
@@ -35,7 +43,7 @@
         if (!Array.isArray(d.lessons)) d.lessons = [];
         if (!Array.isArray(d.feats)) d.feats = [];
         if (!Array.isArray(d.done)) d.done = [];
-        MS.ensureSettings(d);
+        MS.ensureSettings(d); MS.ensureUpgrades(d);
         return d;
       }
     } catch (e) { /* storage unavailable: fresh career */ }
@@ -201,7 +209,7 @@
       if (em.t >= em.ttl) { if (!em.hit) MS.event(M, 'good', 'ev.birdsClear', {}); M.emg = null; }
     } else {
       const clear = f.agl < 110 ? 2.0 : 1.0; em.t += dt * (clear - 1); em.lvl = Math.sin(U.clamp(em.t / em.dur, 0, 1) * Math.PI);
-      if (em.t >= em.dur) { M.emg = null; MS.event(M, 'info', 'ev.whiteoutPass', {}); }
+      if (em.t >= em.dur) { M.emg = null; M.flags.whiteoutPass = true; MS.event(M, 'info', 'ev.whiteoutPass', {}); }
     }
   }
 
@@ -211,6 +219,7 @@
     const c = D.CONTRACTS[idx], from = MS.apById(c.from);
     G.contractIdx = idx; G.contract = c;
     const route = MS.buildRoute(c, idx);
+    MS.ensureUpgrades(G.profile); if (G.profile.settings) MS.ensureSettings(G.profile);
     const fuelLoad = opts.fuelLoad !== undefined ? opts.fuelLoad : G.profile.fuelLoad;
     const damage = opts.damage !== undefined ? opts.damage : G.profile.damage;
     G.flight = F.create(from, c, G.profile.upgrades, fuelLoad, damage);
@@ -227,7 +236,8 @@
       rival: null, rivalOverride: null, rivalMid: false, emgOn: !!opts.events, emg: null, emgPlan: [], banner: null
     };
     G.mission = M; G.flight.landingLight = true; G.lesson = null; G.freeFlight = false;
-    M.diff = MS.diff(G);
+    M.diff = MS.diff(G); M.lampsTier = MS.upTier(G.profile, 'lamps');
+    M.festivalRings = 0; M.festivalUp = false;
     M.rival = buildRival(c, idx, route); M.rival.pos = rivalPosAt(M.rival, 0);
     if (M.emgOn) {
       const er = U.rng(9100 + idx * 131), order = ['sputter', 'birds', 'whiteout'], rot = idx % 3;
@@ -252,6 +262,7 @@
   MS.startFree = function (G) {
     const c = { id: 'free-flight', type: 'gates', name: { en: 'Free Flight', zh: '自由飞行' }, desc: { en: 'Sandbox', zh: '沙盒' }, pay: 0, par: 3600, cargo: 0, wind: { dir: 250, kt: 6 }, gates: 0, drops: [], bend: 400, storm: null };
     G.contractIdx = 0; G.contract = c;
+    MS.ensureUpgrades(G.profile);
     G.flight = F.create(MS.apById('haven'), c, G.profile.upgrades, 100, 0); G.flight.landingLight = true;
     const haven = MS.apById('haven'), r0 = MS.buildRoute(D.CONTRACTS[0], 0);
     const M = {
@@ -422,6 +433,9 @@
     const surgeNow = MS.surgeAt(M.time, G.contractIdx).lvl;
     if (!M.surgeUp && surgeNow > 0.55) { M.surgeUp = true; MS.radio(G, 'radio.surgeUp', {}); }
     else if (M.surgeUp && surgeNow < 0.25) { M.surgeUp = false; MS.radio(G, 'radio.surgeDown', {}); }
+    // harbour festival: fireworks launch over the towns while the surge peaks; burst rings pay a small bonus
+    if (M.festivalUp !== true && surgeNow > 0.55 && !M.free && !M.lesson) { M.festivalUp = true; MS.radio(G, 'radio.festival', {}); }
+    else if (M.festivalUp && surgeNow < 0.25) M.festivalUp = false;
     // control input from main; automatic gentle braking once landed / when parked
     const inp = { pitch: G.ctl.pitch, roll: G.ctl.roll, yaw: G.ctl.yaw, throttle: G.ctl.throttle, brake: G.ctl.brake };
     if (f.onGround) {
@@ -514,16 +528,17 @@
     if (objKind === 'ring') {
       const dist = Math.hypot(it.x - f.x, it.y - f.y, it.z - f.z);
       // surge-chain contracts: the gate only arms while the aurora surge is above the peak threshold
-      if (dist < it.r + 6 && !(c.type === 'surge' && surgeNow <= 0.55)) {
+      if (dist < it.r + 6 + 2.5 * (M.lampsTier || 0) && !(c.type === 'surge' && surgeNow <= 0.55)) { // Radio & Lights tiers widen gate capture
         M.ringsHit++; M.nearRing = false;
         const gateOff = Math.max(1, Math.round(dist * 0.35));
         MS.event(M, 'good', 'ev.gate', { n: M.ringsHit, t: M.totalGates, d: gateOff });
         MS.radio(G, 'radio.gate', { n: M.ringsHit, t: M.totalGates, d: gateOff });
         if (dist < 1.5) MS.radio(G, 'radio.thread', {}); // dead-centre juice
         if (surgeNow > 0.55) {
-          M.surgeGates++;
+          M.surgeGates++; M.festivalRings = (M.festivalRings || 0) + 1;
           MS.event(M, 'good', 'ev.surgeGate', { n: M.surgeGates });
           MS.radio(G, 'radio.surgeGate', { n: M.surgeGates });
+          MS.event(M, 'good', 'ev.festivalRing', { n: M.festivalRings });
         }
         G.toast('ring', M.ringsHit); // streak length drives the ascending gate-chime arpeggio
         M.idx++;
@@ -593,9 +608,10 @@
       lines.push({ key: tb >= 0 ? 'pay.time' : 'pay.timeOver', amt: Math.round(base * tb), args: { p: Math.round(Math.abs(tb) * 100) } });
       if (landed && td) { const lm = F.gradeMult[td.grade] || 0; const la = Math.round(base * lm); if (la !== 0) lines.push({ key: 'pay.landing', amt: la, args: { g: td.grade } }); }
       if (beatRival) lines.push({ key: 'pay.rival', amt: Math.round(base * 0.08), args: { t: U.fmtTimeT(rivalTime) } });
-      if (ringsHit > 0) lines.push({ key: 'pay.gates', amt: Math.round(base * (cleanGates ? 0.02 : 0.01) * ringsHit), args: { n: ringsHit, t: totalGates } });
+      if (ringsHit > 0) lines.push({ key: 'pay.gates', amt: Math.round(base * ((cleanGates ? 0.02 : 0.01) + 0.01 * (M.lampsTier || 0)) * ringsHit), args: { n: ringsHit, t: totalGates } });
       if (M.surgeGates > 0) { M.surgeBonus = Math.round(base * 0.02 * M.surgeGates); lines.push({ key: 'pay.surge', amt: M.surgeBonus, args: { n: M.surgeGates } }); }
       if (landed && td && td.gustBonus > 0.05) lines.push({ key: 'pay.gust', amt: Math.round(base * 0.03 * td.gustBonus), args: { x: Math.round(td.xwindKt || 0), g: Math.round(td.gustKt || 0) } });
+      if (M.festivalRings > 0) lines.push({ key: 'pay.festival', amt: Math.round(base * 0.015 * M.festivalRings), args: { n: M.festivalRings } });
       if (dropNeeded > 0 && dropOk) lines.push({ key: 'pay.drop', amt: Math.round(base * (0.03 + 0.018 * M.dropsBull)) });
       if (M.diverted || M.landedOther) lines.push({ key: 'pay.divert', amt: -Math.round(base * 0.25) });
       const dmgDelta = Math.max(0, f.damage - M.startDamage);
@@ -659,6 +675,18 @@
       grant('centurion', p.stats.pay >= 5000);
       const allDone = D.CONTRACTS.every(cc => p.done.indexOf(cc.id) >= 0);
       grant('coast_legend', allDone);
+      grant('festival_ring', !crashed && (M.festivalRings || 0) > 0);
+      grant('pb_beat', onRunway && pbNew && !!pbOld);
+      grant('storm_landing', onRunway && c.type === 'storm');
+      grant('school_grad', (p.lessons || []).length >= D.LESSONS.length);
+      grant('letters_all', allDone);
+      grant('upgrade_owner', D.UPGRADES.every(u => MS.upTier(p, u.id) >= 1));
+      grant('whiteout_surv', !crashed && !!M.flags.whiteoutPass);
+      grant('tier_master', D.UPGRADES.some(u => MS.upTier(p, u.id) >= (D.MAX_TIER || 3)));
+      grant('rival_crush', onRunway && beatRival && (rivalTime - M.time) >= 15);
+      p.stats.festival = (p.stats.festival || 0) + (M.festivalRings || 0);
+      p.stats.pbBeats = (p.stats.pbBeats || 0) + (pbNew && pbOld ? 1 : 0);
+      p.stats.whiteouts = (p.stats.whiteouts || 0) + (M.flags.whiteoutPass ? 1 : 0);
       MS.saveProfile(p);
     } else {
       p.money += total; p.stats.pay += total;
@@ -678,7 +706,7 @@
       feats: newFeats, moneyBefore: before.money, moneyAfter: after.money, bankAfter: p.money,
       rankBefore: before.rank, rankAfter: after.rank, rankUp: after.rank > before.rank,
       cleanGates, ringsHit, totalGates, dropsOk: M.dropsOk, dropNeeded, diverted, rough: !!(td && td.rough), fuelLeft: f.fuel,
-      surgeGates: M.surgeGates || 0, surgeBonus: M.surgeBonus || 0, gustPeak: M.gustPeak || c.wind.kt,
+      surgeGates: M.surgeGates || 0, surgeBonus: M.surgeBonus || 0, gustPeak: M.gustPeak || c.wind.kt, festivalRings: M.festivalRings || 0, lampsTier: M.lampsTier || 0,
       rival: { time: rivalTime, beat: beatRival, gap: M.time - rivalTime },
       letter: D.LETTERS[G.contractIdx] || D.LETTERS[0],
       pb: { time: pbBest, prev: pbOld ? pbOld.time : undefined, delta: pbDelta, isNew: pbNew },
@@ -732,8 +760,8 @@
     baseWind(f, c.wind); f.gustKt = 13; M.gustPeak = 13; // show the live gust readout on the HUD wind chip
     M.time = st.time; M.idx = 1; M.phase = 'route'; M.landing = false; M.ringsHit = 1; M.samples = []; M.intro = 0; M.dropPod = null; M.towerAnnounced = false;
     M.events = []; MS.event(M, 'info', 'ev.start', { ap: 'Havenport', rwy: '02' }); MS.event(M, 'good', 'ev.gate', { n: 1, t: 5, d: 4 });
-    G.radio = [{ key: 'radio.gate', args: { n: 1, t: 5, d: 4 }, t: 41 }, { key: 'radio.rivalStart', args: {}, t: 66 }, { key: 'radio.surgeUp', args: {}, t: 112 }];
-    M.surgeGates = 1; M.surgeUp = true; // staged at t=168 s, right on the crest of the aurora surge
+    G.radio = [{ key: 'radio.rivalStart', args: {}, t: 66 }, { key: 'radio.surgeUp', args: {}, t: 112 }, { key: 'radio.festival', args: {}, t: 150 }];
+    M.surgeGates = 1; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 2; // staged at t=168 s on the surge crest: harbour festival under way
     const fwd = [Math.sin(f.yaw), -Math.cos(f.yaw)], right = [Math.cos(f.yaw), Math.sin(f.yaw)];
     const r1 = M.items[1];
     r1.x = f.x + fwd[0] * 268 + right[0] * 17; r1.z = f.z + fwd[1] * 268 + right[1] * 17; r1.y = f.y + 8.5; r1.nx = fwd[0]; r1.nz = fwd[1];
@@ -756,7 +784,7 @@
     MS.event(M, 'good', 'ev.gateAll', { n: M.totalGates });
     MS.event(M, 'info', 'ev.tower', { rwy: dst.rwyNum, ap: AP.D(dst.name) });
     G.radio = [{ key: 'radio.course', args: { ap: AP.D(dst.name) }, t: 104 }, { key: 'radio.surgeUp', args: {}, t: 128 }, { key: 'radio.tower', args: { ap: AP.D(dst.name), rwy: dst.rwyNum }, t: 210 }];
-    M.surgeGates = 3; M.surgeUp = true; // staged at t=252 s, also inside the surge crest
+    M.surgeGates = 3; M.surgeUp = true; M.festivalUp = true; M.festivalRings = 1; // staged at t=252 s, also inside the surge crest
     if (M.rival) { M.rival.pos = rivalPosAt(M.rival, M.time); M.rival.rivalArc = U.clamp(M.time / M.rival.time, 0, 1) * M.rival.total; M.rival.planeArc = M.rival.total * 0.93; M.rival.gapSec = 1.4; }
     const d = st.dist;
     f.x = dst.thrX - dst.dirx * d + dst.rx * st.lat; f.z = dst.thrZ - dst.dirz * d + dst.rz * st.lat;

@@ -15,13 +15,16 @@
   // Create the aircraft ready for take-off at the departure airstrip threshold.
   F.create = function (ap, contract, upgrades, fuelLoad, damage) {
     const up = upgrades || {};
+    const tier = v => typeof v === 'number' ? Math.max(0, Math.min(3, Math.floor(v))) : (v ? 1 : 0);
+    const tTanks = tier(up.tanks), tDeice = tier(up.deice), tEngine = tier(up.engine), tGear = tier(up.gear), tLamps = tier(up.lamps);
     const u0 = -ap.len * 0.5 + 44;
     const s = {
       x: ap.x + ap.dirx * u0, z: ap.z + ap.dirz * u0, y: ap.elev + AP.PLANE_H,
       yaw: U.rad(ap.hdg), pitch: 0, roll: 0, speed: 0, vy: 0, yawRate: 0,
-      throttle: 0, fuel: fuelLoad, fuelLoad: fuelLoad, capacity: up.tanks ? 1.3 : 1, fuelUsed: 0,
+      throttle: 0, fuel: fuelLoad, fuelLoad: fuelLoad, capacity: 1 + 0.12 * tTanks, fuelUsed: 0,
       engineTemp: 46, ice: 0, peakIce: 0, damage: damage || 0,
-      tanks: !!up.tanks, deice: !!up.deice, engineUp: !!up.engine, tundra: !!up.gear, lamps: !!up.lamps,
+      tanks: tTanks > 0, deice: tDeice > 0, engineUp: tEngine > 0, tundra: tGear > 0, lamps: tLamps > 0,
+      tankTier: tTanks, deiceTier: tDeice, engineTier: tEngine, gearTier: tGear, lampsTier: tLamps,
       gearDown: true, gear: 1, flaps: 0, brake: false,
       onGround: true, groundSpeed: 0, airTime: 0, agl: 0,
       stall: false, overheat: false, bingo: false, overspeed: false,
@@ -41,13 +44,13 @@
   // Landing grade from sink rate, lateral offset, touchdown zone, speed and bank.
   // Optional third argument `gust` = { bonus: 0..1 } rewards handling a gusty crosswind at touchdown with up to
   // +5 handling points (the crosswind bar only appears on gusty landings; calm landings keep the classic 100 scale).
-  F.gradeLanding = function (m, rwyLen, gust) {
+  F.gradeLanding = function (m, rwyLen, gust, zoneMul) {
     const pts = {};
     const sink = Math.max(0, m.sink);
     pts.sink = sink <= 0.6 ? 30 : sink <= 1.2 ? 27 : sink <= 2.0 ? 23 : sink <= 3.0 ? 16 : sink <= 4.2 ? 9 : 2;
     const al = Math.abs(m.lateral);
     pts.center = al <= 2.5 ? 25 : al <= 6 ? 22 : al <= 10 ? 18 : al <= 16 ? 12 : al <= 24 ? 6 : 1;
-    const hi = Math.min(230, Math.max(120, (rwyLen || 560) * 0.42));
+    const hi = Math.min(265, Math.max(120, (rwyLen || 560) * 0.42 * (zoneMul || 1))); // Skis & Brakes tiers widen the ideal touchdown zone
     let zp = m.zone >= 45 && m.zone <= hi ? 25 : (m.zone > hi ? 25 - (m.zone - hi) * 0.11 : 25 - (45 - m.zone) * 0.45);
     pts.zone = U.clamp(Math.round(zp), 0, 25);
     const dv = Math.abs(m.speed - 34);
@@ -88,7 +91,7 @@
       const wr = F.windRel(state), xwindKt = Math.abs(wr.cross), gustKt = state.gustKt || state.wind.kt || 0;
       const baseKt = state.wind.kt || gustKt, gustExcess = Math.max(0, gustKt - baseKt);
       const gustBonus = sink <= 2.6 && bankDeg <= 9 && xwindKt >= 4 && gustExcess >= 2 ? U.clamp((xwindKt * 0.5 + gustExcess * 0.5) / 11, 0, 1) : 0;
-      const g = F.gradeLanding({ sink, lateral: lat, zone, speed: state.speed, bank: bankDeg }, rw.ap.len, { bonus: gustBonus });
+      const g = F.gradeLanding({ sink, lateral: lat, zone, speed: state.speed, bank: bankDeg }, rw.ap.len, { bonus: gustBonus }, 1 + 0.05 * (state.gearTier || 0));
       let dmg = 0;
       if (sink > 2.2) dmg += Math.round((sink - 2.2) * 6);
       if (Math.abs(lat) > 22) dmg += 6;
@@ -173,7 +176,7 @@
       state.fuel -= used; state.fuelUsed += used;
     }
     if (!env.free && !state.bingo && state.fuel <= D.BINGO_PCT) { state.bingo = true; state.ev.bingo = true; }
-    const tempTarget = 46 + 62 * state.throttle * (state.engineUp ? 0.94 : 1);
+    const tempTarget = 46 + 62 * state.throttle * (1 - 0.02 * (state.engineTier || 0));
     state.engineTemp += (tempTarget - state.engineTemp) * (1 - Math.exp(-dt * 0.075));
     const over = !env.free && state.engineTemp > 104;
     if (over && !state.overheat) { state.ev.overheat = true; }
@@ -182,13 +185,14 @@
 
     // ---- wing icing: builds inside the storm front, sheds below 110 m AGL (faster with de-ice boots) ----
     const prevIce = state.ice, iceMul = env.iceMul === undefined ? 1 : env.iceMul; // difficulty scales ice build-up
+    const dTier = state.deiceTier || 0;
     if (agl < 110) {
-      // warm air below the cloud deck: ice always sheds here, faster with de-ice boots
-      state.ice -= (0.075 + (state.deice ? 0.09 : 0)) * dt;
+      // warm air below the cloud deck: ice always sheds here, faster with each De-ice Coils tier
+      state.ice -= (0.075 + (state.deice ? 0.09 + 0.03 * dTier : 0)) * dt;
     } else {
-      if (inside > 0.06) state.ice += inside * (state.deice ? 0.015 : 0.034) * iceMul * dt;
-      else state.ice -= (state.deice ? 0.012 : 0.003) * dt;
-      if (state.deice && agl < 260) state.ice -= 0.03 * dt;
+      if (inside > 0.06) state.ice += inside * (state.deice ? 0.014 : 0.034) * (1 - 0.26 * dTier) * iceMul * dt;
+      else state.ice -= (state.deice ? 0.012 + 0.004 * dTier : 0.003) * dt;
+      if (state.deice && agl < 260) state.ice -= (0.03 + 0.01 * dTier) * dt;
     }
     state.ice = U.clamp(state.ice, 0, 1);
     if (state.ice > state.peakIce) state.peakIce = state.ice;
@@ -210,11 +214,11 @@
       const airspeed = Math.max(0, gs + headwind * 0.85);
       const mass = 1.18 + 0.1 * (state.fuelLoad / 100) * state.capacity - 0.04 * ((env.cargo || 180) / 250);
       const epowG = env.power === undefined ? 1 : env.power; // emergency engine-sputter power multiplier
-      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) * epowG / mass;
-      const braking = (input.brake || state.autoBrake) ? 4.0 * (state.tundra ? 1.22 : 1) : 0;
+      const thrust = 6.32 * state.throttle * (1 + 0.06 * (state.engineTier || 0)) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) * epowG / mass;
+      const braking = (input.brake || state.autoBrake) ? 4.0 * (state.tundra ? 1.12 : 1) * (1 + 0.10 * (state.gearTier || 0)) : 0;
       const rw = rwNow;
       let decel = 0.55 + 0.0022 * gs * gs + braking;
-      if (!rw) decel += state.tundra ? 2.2 : 3.4; // rough-ground friction
+      if (!rw) decel += Math.max(1.4, (state.tundra ? 2.4 : 3.4) - 0.25 * (state.gearTier || 0)); // rough-ground friction eases with Skis & Brakes tiers
       gs = Math.max(0, gs + (thrust - decel) * dt);
       state.groundSpeed = gs; state.speed = airspeed; state.vy = 0;
       state.x += Math.sin(state.yaw) * gs * dt; state.z += -Math.cos(state.yaw) * gs * dt;
@@ -236,7 +240,7 @@
       const speed = state.speed;
       const mass = 1.18 + 0.1 * (state.fuelLoad / 100) * state.capacity - 0.04 * ((env.cargo || 180) / 250);
       const epowA = env.power === undefined ? 1 : env.power; // emergency engine-sputter power multiplier
-      const thrust = 6.32 * state.throttle * (state.engineUp ? 1.15 : 1) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) * epowA / mass;
+      const thrust = 6.32 * state.throttle * (1 + 0.06 * (state.engineTier || 0)) * (1 - 0.25 * state.damage / 100) * (state.engineTemp > 104 ? 0.8 : 1) * epowA / mass;
       const dragK = 0.00076 * (1 + 0.145 * state.flaps + 0.2 * state.gear + 0.58 * state.ice + 0.12 * state.damage / 100);
       const wingSpan = 17.2;
       const ge = agl < wingSpan ? (1 - agl / wingSpan) * (0.45 + 0.35 * state.flaps / 3) : 0; // ground-effect cushion

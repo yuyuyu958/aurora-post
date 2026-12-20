@@ -27,7 +27,7 @@
     const params = new URLSearchParams(window.location.search);
     const langParam = params.get('lang');
     G.shot = params.get('shot');
-    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map', 'school', 'letters', 'settings'].indexOf(G.shot) < 0) G.shot = null;
+    if (['title', 'flight', 'landing', 'debrief', 'cockpit', 'map', 'school', 'letters', 'settings', 'hangar', 'feats'].indexOf(G.shot) < 0) G.shot = null;
     G.noSave = !!G.shot;
     AP.DBG = params.get('dbg') || '';
     resize();
@@ -82,8 +82,15 @@
   }
   function buyUpgrade(id) {
     const p = G.profile, u = D.UPGRADES.filter(x => x.id === id)[0];
-    if (!u || p.upgrades[id] || p.money < u.cost) return;
-    p.money -= u.cost; p.upgrades[id] = true; if (!G.noSave) AP.Mission.saveProfile(p); AP.Audio.blip('ring');
+    if (!u) return;
+    AP.Mission.ensureUpgrades(p);
+    const tier = AP.Mission.upTier(p, id), maxT = D.MAX_TIER || 3;
+    if (tier >= maxT) return; // maxed out
+    const cost = AP.Mission.upCost(u, tier);
+    if (p.money < cost) { AP.Audio.blip('warn'); return; } // cannot overspend
+    p.money -= cost; p.upgrades[id] = tier + 1;
+    if (!G.noSave) AP.Mission.saveProfile(p);
+    AP.Audio.blip('ring', tier + 2);
   }
   function repairPlane() {
     const p = G.profile, cost = Math.ceil(p.damage) * 3;
@@ -399,6 +406,8 @@
     scene.weather.storm = storm;
     if (G.shotStaged && G.fxOverride) { scene.weather.precip = G.fxOverride.precip; scene.weather.amount = G.fxOverride.amount; }
     else if (!f.landed && f.inStorm > 0.12) { scene.weather.precip = 'rain'; scene.weather.amount = U.clamp(f.inStorm * 1.15, 0, 1); }
+    // Aurora Festival: harbour fireworks light up while the surge peaks (flight/paused; staged landing stays clean)
+    if ((st === 'flight' || st === 'paused') && scene.surge > 0.55 && !(G.shotStaged && G.stageKind === 'landing')) scene.festival = true;
     // rival ghost plane (VESPER) and active emergency-event visuals
     if (M_.rival) { const rp = M_.rivalOverride || M_.rival.pos; if (rp) scene.rival = { x: rp.x, y: rp.y, z: rp.z, yaw: rp.yaw || 0, pitch: rp.pitch || 0.02, roll: 0 }; }
     if (M_.emg) {
@@ -430,6 +439,11 @@
       AP.Mission.stageTitle(G); G.state = 'map'; G.profile.unlocked = 11; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision']; G.profile.selected = 5; G.profile.money = 1240; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper'];
     } else if (kind === 'settings') {
       AP.Mission.stageTitle(G); G.state = 'settings';
+    } else if (kind === 'hangar') {
+      AP.Mission.stageTitle(G); G.state = 'hangar'; G.profile.upgrades = { engine: 2, gear: 1, deice: 2, tanks: 3, lamps: 1 }; G.profile.money = 1240;
+    } else if (kind === 'feats') {
+      AP.Mission.stageTitle(G); G.state = 'feats'; G.profile.lessons = ['takeoff', 'gates', 'storm']; G.profile.done = ['first-light', 'lowmoor-drop', 'keepers-relief', 'aurora-circuit', 'skarn-precision', 'polar-dawn']; G.profile.feats = ['first_light', 'greased', 'gate_runner', 'vesper', 'festival_ring', 'pb_beat', 'school_grad'];
+      G.profile.stats = { flights: 11, landings: 9, pay: 3820, bestGrade: 'A+', festival: 4, pbBeats: 2, whiteouts: 1 };
     } else if (kind === 'school') {
       AP.Mission.stageTitle(G); G.state = 'school'; G.profile.lessons = ['takeoff', 'gates']; G.profile.schoolSel = 1; G.profile.money = 1240;
     } else if (kind === 'letters') {

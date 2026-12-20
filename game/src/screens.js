@@ -131,7 +131,9 @@
       const dim = !ok;
       UI.text(ctx, String(i + 1).padStart(2, '0'), px + 26, y + 26, FONT(700, 13.5), dim ? 'rgba(255,179,71,0.45)' : C.amber, 'left');
       UI.text(ctx, UI.ellipsis(ctx, AP.D(ci.name), 250, FONT(700, 15.5)), px + 54, y + 19, FONT(700, 15.5), dim ? 'rgba(247,239,226,0.5)' : C.cream, 'left');
-      UI.text(ctx, L('type.' + ci.type), px + 54, y + 34, FONT(700, 9.2), dim ? 'rgba(77,240,207,0.45)' : C.teal, 'left');
+      const wIcon = ci.storm ? '⛈' : ci.surgeLock ? '✦' : ci.dawn ? '◐' : '☾';
+      const pbR = p.pb && p.pb[ci.id], pbTxt = pbR ? 'PB ' + U.fmtTimeT(Math.round(pbR.time)) : 'PB —';
+      UI.text(ctx, UI.ellipsis(ctx, L('type.' + ci.type) + ' ' + contractStars(ci, i) + ' ' + wIcon + ' · ' + pbTxt + ' · ' + contractFeatHint(ci), 352, FONT(700, 9)), px + 54, y + 34, FONT(700, 9), dim ? 'rgba(77,240,207,0.45)' : C.teal, 'left');
       UI.text(ctx, U.comma(ci.pay) + ' c', px + pw2 - 26, y + 19, FONT(700, 14.5), dim ? 'rgba(255,217,138,0.45)' : C.amberHi, 'right');
       const st = !ok ? L('locked') : dn ? '✓ ' + L('done') : isSel ? (AP.lang === 'zh' ? '已选中' : 'SELECTED') : (AP.lang === 'zh' ? '可执行' : 'READY');
       UI.text(ctx, st, px + pw2 - 26, y + 34, FONT(700, 9.2), !ok ? C.red : dn ? C.teal : isSel ? C.cream : C.dim, 'right');
@@ -149,6 +151,16 @@
     S.controlsStrip(ctx, g);
   };
 
+  // Contract board hints: difficulty stars (1-5), weather glyph and a signature feat hint.
+  function contractStars(c, i) {
+    let n = 1 + Math.floor(i / 4) + (c.storm ? 2 : 0) + (c.type === 'storm' ? 1 : 0) + (c.surgeLock ? 2 : 0) + (c.dawn ? 1 : 0) + ((c.type === 'drop' || c.type === 'precision') ? 1 : 0);
+    n = U.clamp(Math.round(n), 1, 5); return '★'.repeat(n) + '☆'.repeat(5 - n);
+  }
+  function contractFeatHint(c) {
+    const id = c.type === 'storm' ? 'storm_rider' : c.surgeLock ? 'festival_ring' : c.dawn ? 'pb_beat' : c.type === 'drop' ? 'first_light' : c.type === 'precision' ? 'greased' : c.type === 'lighthouse' ? 'bingo_land' : 'gate_runner';
+    const ft = D.FEATS.filter(x => x.id === id)[0]; return '✦ ' + (ft ? AP.D(ft.name) : '');
+  }
+
   // ---------------- HANGAR & FUEL PLANNER ----------------
   S.drawHangar = function (ctx, g) {
     const p = g.profile, sel = p.selected, c = D.CONTRACTS[sel], meta = AP.Mission.meta[sel] || { distNM: 6.5 };
@@ -160,19 +172,23 @@
     UI.text(ctx, U.comma(p.money) + ' c', 1132, 92, FONT(700, 24), C.amberHi, 'right');
     ctx.fillStyle = 'rgba(255,179,71,0.3)'; ctx.fillRect(132, 100, 1016, 1);
     // upgrade rows
+    const T_ = id => AP.Mission.upTier(p, id);
     D.UPGRADES.forEach((u, i) => {
-      const y = 112 + i * 95, owned = !!p.upgrades[u.id], can = !owned && p.money >= u.cost;
-      UI.panel(ctx, 132, y, 520, 86, { r: 9, stroke: owned ? 'rgba(77,240,207,0.45)' : 'rgba(255,179,71,0.3)', top: 'rgba(13,20,52,0.85)', bot: 'rgba(8,12,34,0.9)' });
-      UI.rrect(ctx, 146, y + 16, 34, 34, 8); ctx.fillStyle = owned ? 'rgba(20,80,84,0.8)' : 'rgba(70,44,14,0.75)'; ctx.fill(); ctx.strokeStyle = owned ? C.teal : C.amber; ctx.lineWidth = 1.3; ctx.stroke();
-      UI.text(ctx, ['F', '❄', 'E', 'G', 'L'][i], 163, y + 40, FONT(700, 18), owned ? C.teal : C.amberHi, 'center');
-      UI.text(ctx, AP.D(u.name), 192, y + 27, FONT(700, 17), C.cream, 'left');
-      UI.wrap(ctx, AP.D(u.desc), 192, y + 46, 290, FONT(600, 11.6, 'b'), 'rgba(200,212,236,0.86)', 14.5, 2);
-      if (owned) {
-        UI.rrect(ctx, 486, y + 24, 150, 38, 7); ctx.fillStyle = 'rgba(16,70,74,0.75)'; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 1.3; ctx.stroke();
-        UI.text(ctx, '✓ ' + L('hg.owned'), 561, y + 48, FONT(700, 14), C.teal, 'center');
-      } else {
-        UI.button(ctx, 'buy:' + u.id, 486, y + 24, 150, 38, can ? L('hg.buy') : L('hg.poor'), { fs: 13, sub: U.comma(u.cost) + ' c', disabled: !can, kind: can ? 'primary' : 'ghost', fs2: 11 });
+      const y = 112 + i * 95, tier = T_(u.id), maxT = D.MAX_TIER || 3, maxed = tier >= maxT, cost = maxed ? 0 : AP.Mission.upCost(u, tier), can = !maxed && p.money >= cost;
+      UI.panel(ctx, 132, y, 520, 86, { r: 9, stroke: maxed ? 'rgba(77,240,207,0.55)' : tier > 0 ? 'rgba(255,179,71,0.48)' : 'rgba(255,179,71,0.28)', top: 'rgba(13,20,52,0.85)', bot: 'rgba(8,12,34,0.9)' });
+      UI.rrect(ctx, 146, y + 16, 34, 34, 8); ctx.fillStyle = tier > 0 ? 'rgba(20,80,84,0.8)' : 'rgba(70,44,14,0.75)'; ctx.fill(); ctx.strokeStyle = tier > 0 ? C.teal : C.amber; ctx.lineWidth = 1.3; ctx.stroke();
+      UI.text(ctx, ({ engine: 'E', gear: 'B', deice: '❄', tanks: 'T', lamps: 'R' })[u.id] || '·', 163, y + 40, FONT(700, 18), tier > 0 ? C.teal : C.amberHi, 'center');
+      UI.text(ctx, AP.D(u.name), 192, y + 26, FONT(700, 16.5), C.cream, 'left');
+      UI.text(ctx, L('hg.tier', { n: tier }), 192 + UI.tw(ctx, AP.D(u.name), FONT(700, 16.5)) + 10, y + 25, FONT(700, 10.5), tier > 0 ? C.amberHi : C.dim, 'left');
+      for (let k = 0; k < maxT; k++) {
+        UI.rrect(ctx, 448 + k * 20, y + 13, 15, 15, 4); ctx.fillStyle = k < tier ? (tier >= maxT ? C.teal : C.amber) : 'rgba(255,255,255,0.07)'; ctx.fill();
+        ctx.strokeStyle = k < tier ? (tier >= maxT ? C.teal : C.amberHi) : 'rgba(255,179,71,0.3)'; ctx.lineWidth = 1.1; ctx.stroke();
       }
+      UI.wrap(ctx, AP.D(u.desc), 192, y + 44, 292, FONT(600, 10.8, 'b'), 'rgba(200,212,236,0.86)', 13.6, 2);
+      if (maxed) {
+        UI.rrect(ctx, 486, y + 24, 150, 38, 7); ctx.fillStyle = 'rgba(16,70,74,0.75)'; ctx.fill(); ctx.strokeStyle = C.teal; ctx.lineWidth = 1.3; ctx.stroke();
+        UI.text(ctx, '✓ ' + L('hg.maxed'), 561, y + 48, FONT(700, 13), C.teal, 'center');
+      } else UI.button(ctx, 'buy:' + u.id, 486, y + 24, 150, 38, can ? L('hg.buy') : L('hg.poor'), { fs: 13, sub: U.comma(cost) + ' c', disabled: !can, kind: can ? 'primary' : 'ghost', fs2: 11 });
     });
     // fuel planner
     const fx = 664, fy = 112, fw = 472;
@@ -185,11 +201,11 @@
     for (let k = 0; k <= 6; k++) { ctx.fillStyle = 'rgba(6,10,28,0.7)'; ctx.fillRect(fx + 20 + (fw - 40) * k / 6 - 1, fy + 66, 2, 18); }
     UI.button(ctx, 'fuel-', fx + 20, fy + 94, 46, 32, '−', { fs: 20, disabled: p.fuelLoad <= 40 });
     UI.button(ctx, 'fuel+', fx + fw - 66, fy + 94, 46, 32, '+', { fs: 20, disabled: p.fuelLoad >= 100 });
-    UI.text(ctx, L('hg.cap') + ': ' + Math.round(100 * (p.upgrades.tanks ? 130 : 100)) + '%', fx + fw / 2, fy + 110, FONT(700, 12.5), C.cream, 'center');
-    UI.text(ctx, (AP.lang === 'zh' ? '当前装载 ' : 'Loaded ') + Math.round(p.fuelLoad * (p.upgrades.tanks ? 1.3 : 1)) + ' u   ·   ' + (AP.lang === 'zh' ? '油少爬升更轻快' : 'less fuel climbs brisker'), fx + fw / 2, fy + 124, FONT(600, 11), C.dim, 'center');
+    UI.text(ctx, L('hg.cap') + ': ' + Math.round(100 * (1 + 0.12 * T_('tanks'))) + '%', fx + fw / 2, fy + 110, FONT(700, 12.5), C.cream, 'center');
+    UI.text(ctx, (AP.lang === 'zh' ? '当前装载 ' : 'Loaded ') + Math.round(p.fuelLoad * (1 + 0.12 * T_('tanks'))) + ' u   ·   ' + (AP.lang === 'zh' ? '油少爬升更轻快' : 'less fuel climbs brisker'), fx + fw / 2, fy + 124, FONT(600, 11), C.dim, 'center');
     ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fillRect(fx + 16, fy + 136, fw - 32, 1);
     // route estimate
-    const burnEst = 6.2 + meta.distNM * 4.6, capF = p.upgrades.tanks ? 1.3 : 1, burnPct = Math.min(p.fuelLoad, burnEst / capF), arr = p.fuelLoad - burnPct;
+    const capMul = 1 + 0.12 * T_('tanks'), burnEst = 6.2 + meta.distNM * 4.6, capF = capMul, burnPct = Math.min(p.fuelLoad, burnEst / capF), arr = p.fuelLoad - burnPct;
     const rowsF = [[L('hg.selected'), AP.D(c.name) + ' · ' + L('type.' + c.type)], [L('hg.routeDist'), meta.distNM.toFixed(1) + ' ' + L('nm')], [L('hg.estBurn'), '≈ ' + Math.round(burnPct) + '%'], [L('hg.margin'), '≈ ' + Math.round(arr) + '%']];
     rowsF.forEach((r, i) => {
       const yy = fy + 156 + i * 20;
@@ -211,10 +227,10 @@
     } else UI.button(ctx, 'repair', fx + fw - 160, ry + 30, 140, 40, L('hg.repairBtn'), { fs: 13.5, sub: U.comma(rcost) + ' c', disabled: !canRep, kind: canRep ? 'primary' : 'ghost' });
     UI.text(ctx, p.damage > 0 ? (canRep ? '' : L('hg.poor')) : '', fx + 20, ry + 92, FONT(700, 11), C.red, 'left');
     // airframe preview & refit stat bars: side-view plane ink with equipped parts glowing, plus five capability bars
-    const sy = 494, up = p.upgrades;
+    const sy = 494, up = { engine: T_('engine'), gear: T_('gear'), deice: T_('deice'), tanks: T_('tanks'), lamps: T_('lamps') };
     UI.panel(ctx, fx, sy, fw, 150, { r: 11 });
     UI.text(ctx, L('hg.airframe'), fx + 20, sy + 24, FONT(700, 15), C.amber, 'left');
-    UI.text(ctx, L('st.flights') + ' ' + p.stats.flights + ' · ' + L('st.landings') + ' ' + p.stats.landings, fx + 242, sy + 23, FONT(600, 10), C.dim, 'right');
+    UI.text(ctx, L('st.flights') + ' ' + p.stats.flights + ' · ' + L('st.landings') + ' ' + p.stats.landings, fx + fw - 14, sy + 23, FONT(600, 10), C.dim, 'right');
     // --- stylised side elevation (nose left) ---
     const ax = fx + 126, ay = sy + 92;
     ctx.save();
@@ -260,14 +276,24 @@
       const cb = ctx.createLinearGradient(ax - 62, 0, ax - 108, 0); cb.addColorStop(0, 'rgba(255,224,150,0.55)'); cb.addColorStop(1, 'rgba(255,224,150,0)');
       ctx.fillStyle = cb; ctx.beginPath(); ctx.moveTo(ax - 62, ay - 5); ctx.lineTo(ax - 108, ay + 2); ctx.lineTo(ax - 108, ay + 20); ctx.lineTo(ax - 62, ay + 1); ctx.closePath(); ctx.fill();
     }
+    // tier details: skis under the wheels, radio mast + antenna arcs, extra tank pods
+    [-8, 24].forEach(gx0 => { if (up.gear <= 0) return; const gx = ax + gx0; ctx.strokeStyle = up.gear >= 2 ? C.amberHi : C.amber; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(gx - 8, ay + 38); ctx.lineTo(gx + 10, ay + 35); ctx.stroke(); });
+    if (up.tanks >= 2) { ctx.fillStyle = 'rgba(255,179,71,0.85)'; UI.rrect(ctx, ax + 28, ay + 11, 26, 7, 3.5); ctx.fill(); }
+    if (up.deice >= 2) { ctx.strokeStyle = 'rgba(180,246,238,0.9)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(ax - 30, ay + 6); ctx.lineTo(ax + 36, ay + 4); ctx.stroke(); }
+    if (up.lamps > 0) {
+      ctx.strokeStyle = 'rgba(200,210,230,0.9)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(ax + 18, ay - 12); ctx.lineTo(ax + 18, ay - 12 - 10 - up.lamps * 3); ctx.stroke();
+      ctx.beginPath(); ctx.arc(ax + 18, ay - 12 - 10 - up.lamps * 3, 2.6, 0, 6.2832); ctx.fillStyle = up.lamps >= 3 ? C.teal : C.amberHi; ctx.fill();
+      for (let k = 0; k < up.lamps; k++) { ctx.strokeStyle = 'rgba(255,179,71,' + (0.5 - k * 0.12) + ')'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(ax + 18, ay - 12 - 10 - up.lamps * 3, 6 + k * 4, -2.4, -0.7); ctx.stroke(); }
+      if (up.lamps >= 2) { const cb2 = ctx.createLinearGradient(ax - 62, 0, ax - 122, 0); cb2.addColorStop(0, 'rgba(255,224,150,0.4)'); cb2.addColorStop(1, 'rgba(255,224,150,0)'); ctx.fillStyle = cb2; ctx.beginPath(); ctx.moveTo(ax - 62, ay - 8); ctx.lineTo(ax - 122, ay - 4); ctx.lineTo(ax - 122, ay + 24); ctx.lineTo(ax - 62, ay + 1); ctx.closePath(); ctx.fill(); }
+    }
     // fitted-part callout ticks
-    const ticks = [[up.tanks, ax + 5, ay + 21, 'TANKS'], [up.deice, ax + 3, ay + 2, 'DE-ICE'], [up.engine, ax - 13, ay - 12, 'ENGINE'], [up.gear, ax + 8, ay + 40, 'GEAR'], [up.lamps, ax - 62, ay - 12, 'LAMPS']];
+    const ticks = [[up.tanks > 0, ax + 5, ay + 21, 'TANKS'], [up.deice > 0, ax + 3, ay + 2, 'DE-ICE'], [up.engine > 0, ax - 13, ay - 12, 'ENGINE'], [up.gear > 0, ax + 8, ay + 40, 'GEAR'], [up.lamps > 0, ax - 62, ay - 12, 'LAMPS']];
     ticks.forEach(t => { if (!t[0]) return; ctx.beginPath(); ctx.arc(t[1], t[2], 2.4, 0, 6.2832); ctx.fillStyle = C.teal; ctx.fill(); });
     ctx.restore();
     // --- capability bars ---
     const bars = [
-      [L('hg.power'), up.engine ? 1.0 : 0.55, C.amber], [L('hg.range'), up.tanks ? 1.0 : 0.55, C.teal],
-      [L('hg.ice'), up.deice ? 1.0 : 0.22, C.teal], [L('hg.brake'), up.gear ? 1.0 : 0.5, C.teal], [L('hg.light'), up.lamps ? 1.0 : 0.42, C.amberHi]
+      [L('hg.power'), 0.55 + 0.15 * up.engine, C.amber], [L('hg.range'), 0.55 + 0.15 * up.tanks, C.teal],
+      [L('hg.ice'), 0.22 + 0.26 * up.deice, C.teal], [L('hg.brake'), 0.5 + 0.166 * up.gear, C.teal], [L('hg.light'), 0.42 + 0.193 * up.lamps, C.amberHi]
     ];
     bars.forEach((b, i) => {
       const yy = sy + 46 + i * 19.5, bx0 = fx + 252, bw = 200;
@@ -298,7 +324,7 @@
     ctx.fillStyle = 'rgba(255,179,71,0.2)'; ctx.fillRect(164, 294, 328, 1);
     const rows = [
       [L('st.flights'), String(p.stats.flights)], [L('st.landings'), String(p.stats.landings)], [L('st.pay'), U.comma(p.stats.pay) + ' c'],
-      [L('st.best'), p.stats.bestGrade || '—'], [L('hg.credits'), U.comma(p.money) + ' c'], [L('hg.owned'), String(D.UPGRADES.filter(u => p.upgrades[u.id]).length) + ' / ' + D.UPGRADES.length]
+      [L('st.best'), p.stats.bestGrade || '—'], [L('hg.credits'), U.comma(p.money) + ' c'], [L('hg.owned'), String(D.UPGRADES.filter(u => AP.Mission.upTier(p, u.id) > 0).length) + ' / ' + D.UPGRADES.length]
     ];
     rows.forEach((r, i) => {
       const yy = 326 + i * 38;
@@ -309,29 +335,32 @@
     const doneIds = p.done || [], doneN = D.CONTRACTS.filter(c => doneIds.indexOf(c.id) >= 0).length, totC = D.CONTRACTS.length;
     UI.text(ctx, L('ft.routes'), 164, 550, FONT(700, 11), C.teal, 'left'); UI.text(ctx, doneN + ' / ' + totC, 492, 551, FONT(700, 13), doneN >= totC ? C.amberHi : C.cream, 'right');
     UI.bar(ctx, 164, 558, 328, 8, totC ? doneN / totC : 0, C.amber);
-    // right: feat grid with per-feat progress bars
-    UI.text(ctx, L('ft.list'), 544, 146, FONT(700, 11.5), C.teal, 'left');
-    const cw = 190, ch = 108, gx = 12, gy = 9, x0 = 538, y0 = 152;
+    // right: feat grid (2 columns x 10 compact rows) with per-feat progress bars
+    UI.text(ctx, L('ft.list'), 538, 146, FONT(700, 11.5), C.teal, 'left');
+    const cw = 306, ch = 42, gx = 8, gy = 3, x0 = 538, y0 = 152;
     const stormTot = D.CONTRACTS.filter(c => c.type === 'storm').length;
     D.FEATS.forEach((f, i) => {
-      const col = i % 3, row = Math.floor(i / 3), x = x0 + col * (cw + gx), y = y0 + row * (ch + gy), un = p.feats.indexOf(f.id) >= 0;
-      UI.rrect(ctx, x, y, cw, ch, 10); ctx.fillStyle = un ? 'rgba(16,58,70,0.82)' : 'rgba(10,15,40,0.72)'; ctx.fill();
-      ctx.strokeStyle = un ? C.teal : 'rgba(255,255,255,0.09)'; ctx.lineWidth = un ? 1.6 : 1; ctx.stroke();
-      ctx.beginPath(); ctx.arc(x + 20, y + 20, 10, 0, 6.2832); ctx.fillStyle = un ? C.teal : 'rgba(120,130,160,0.25)'; ctx.fill();
-      UI.text(ctx, un ? '✓' : '·', x + 20, y + 24, FONT(700, 12), un ? '#062028' : 'rgba(220,226,240,0.5)', 'center');
-      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.name), cw - 46, FONT(700, 14)), x + 36, y + 25, FONT(700, 14), un ? C.amberHi : 'rgba(247,239,226,0.55)', 'left');
-      UI.wrap(ctx, AP.D(f.desc), x + 12, y + 42, cw - 24, FONT(600, 10.2, 'b'), un ? 'rgba(236,240,250,0.86)' : 'rgba(180,190,215,0.55)', 12, 2);
-      // progress toward each feat (0..1) + compact counter
-      let prg = un ? 1 : 0, lbl = un ? '✓' : '';
-      if (f.id === 'first_light' && !un) { prg = p.stats.flights > 0 ? 0.5 : 0; lbl = '0 / 1'; }
-      else if (f.id === 'greased' && !un) { prg = (p.stats.bestGrade === 'A' || p.stats.bestGrade === 'A+') ? 1 : 0; lbl = 'A needed'; }
-      else if (f.id === 'storm_rider' && !un) { const n = D.CONTRACTS.filter(c => c.type === 'storm' && doneIds.indexOf(c.id) >= 0).length; prg = stormTot ? n / stormTot : 0; lbl = n + ' / ' + stormTot; }
-      else if (f.id === 'night_owl' && !un) { prg = U.sat((p.stats.landings || 0) / 5); lbl = (p.stats.landings || 0) + ' / 5'; }
-      else if (f.id === 'centurion' && !un) { prg = U.sat((p.stats.pay || 0) / 5000); lbl = U.comma(Math.round(p.stats.pay || 0)) + ' / 5,000 c'; }
-      else if (f.id === 'coast_legend' && !un) { prg = totC ? doneN / totC : 0; lbl = doneN + ' / ' + totC; }
-      else if (!un) lbl = '0 / 1';
-      UI.bar(ctx, x + 12, y + ch - 15, cw - 78, 6, prg, un ? C.teal : prg > 0 ? C.amber : 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.08)');
-      UI.text(ctx, lbl, x + cw - 12, y + ch - 9, FONT(700, 9.2, 'm'), un ? C.teal : prg > 0 ? C.amberHi : C.dim, 'right');
+      const col = i % 2, row = Math.floor(i / 2), x = x0 + col * (cw + gx), y = y0 + row * (ch + gy), un = p.feats.indexOf(f.id) >= 0;
+      UI.rrect(ctx, x, y, cw, ch, 8); ctx.fillStyle = un ? 'rgba(16,58,70,0.82)' : 'rgba(10,15,40,0.72)'; ctx.fill();
+      ctx.strokeStyle = un ? C.teal : 'rgba(255,255,255,0.09)'; ctx.lineWidth = un ? 1.4 : 1; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + 15, y + 20, 8.5, 0, 6.2832); ctx.fillStyle = un ? C.teal : 'rgba(120,130,160,0.25)'; ctx.fill();
+      UI.text(ctx, un ? '✓' : '·', x + 15, y + 23.5, FONT(700, 10.5), un ? '#062028' : 'rgba(220,226,240,0.5)', 'center');
+      // progress + counter
+      let prg = un ? 1 : 0, lbl = un ? '✓' : '0/1';
+      const sid = f.id;
+      if (sid === 'first_light') { prg = un ? 1 : (p.stats.flights > 0 ? 0.5 : 0); lbl = un ? '✓' : '0/1'; }
+      else if (sid === 'greased') { prg = un ? 1 : ((p.stats.bestGrade === 'A' || p.stats.bestGrade === 'A+') ? 1 : 0); lbl = un ? '✓' : 'A'; }
+      else if (sid === 'storm_rider') { const n = D.CONTRACTS.filter(c => c.type === 'storm' && doneIds.indexOf(c.id) >= 0).length; prg = un ? 1 : (stormTot ? n / stormTot : 0); lbl = un ? '✓' : n + '/' + stormTot; }
+      else if (sid === 'night_owl') { prg = un ? 1 : Math.min(1, (p.stats.landings || 0) / 5); lbl = un ? '✓' : (p.stats.landings || 0) + '/5'; }
+      else if (sid === 'centurion') { prg = un ? 1 : Math.min(1, (p.stats.pay || 0) / 5000); lbl = un ? '✓' : Math.round(p.stats.pay || 0) + '/5000'; }
+      else if (sid === 'coast_legend' || sid === 'letters_all') { prg = un ? 1 : (totC ? doneN / totC : 0); lbl = un ? '✓' : doneN + '/' + totC; }
+      else if (sid === 'school_grad') { const n = (p.lessons || []).length; prg = un ? 1 : n / D.LESSONS.length; lbl = un ? '✓' : n + '/' + D.LESSONS.length; }
+      else if (sid === 'upgrade_owner') { const n = D.UPGRADES.filter(u0 => AP.Mission.upTier(p, u0.id) > 0).length; prg = un ? 1 : n / D.UPGRADES.length; lbl = un ? '✓' : n + '/' + D.UPGRADES.length; }
+      else if (sid === 'tier_master') { const m = Math.max.apply(null, D.UPGRADES.map(u0 => AP.Mission.upTier(p, u0.id))); prg = un ? 1 : m / (D.MAX_TIER || 3); lbl = un ? '✓' : 'T' + m + '/3'; }
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.name), cw - 100, FONT(700, 12)), x + 28, y + 16, FONT(700, 12), un ? C.amberHi : 'rgba(247,239,226,0.6)', 'left');
+      UI.text(ctx, lbl, x + cw - 10, y + 16, FONT(700, 9.5, 'm'), un ? C.teal : prg > 0 ? C.amberHi : C.dim, 'right');
+      UI.text(ctx, UI.ellipsis(ctx, AP.D(f.desc), cw - 40, FONT(600, 8.9, 'b')), x + 28, y + 28, FONT(600, 8.9, 'b'), un ? 'rgba(236,240,250,0.86)' : 'rgba(180,190,215,0.55)', 'left');
+      UI.bar(ctx, x + 28, y + 34.5, cw - 40, 4.5, prg, un ? C.teal : prg > 0 ? C.amber : 'rgba(255,255,255,0.18)', 'rgba(255,255,255,0.08)');
     });
     UI.button(ctx, 'back', 142, 606, 250, 44, L('ft.back'), { fs: 13 });
     UI.button(ctx, 'letters', 402, 606, 210, 44, L('lettersBtn') + ' (' + p.done.length + '/' + D.CONTRACTS.length + ')', { fs: 12 });

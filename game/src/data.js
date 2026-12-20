@@ -241,17 +241,21 @@
   ];
 
   // ---- Hangar refits (single-purchase upgrades) ----
+  // Five upgrade lines x three tiers (0..3). Each tier has a real wired effect:
+  //   engine -> +6% thrust/climb & cooler cruise per tier; gear -> +10% braking, +5% touchdown-zone window, lighter rough drag;
+  //   deice  -> -26% ice build per tier, faster shedding; tanks -> +12% fuel capacity per tier;
+  //   lamps  -> +2.5 m gate capture radius & +1% gate pay per tier (Radio & Lights)
   D.UPGRADES = [
-    { id: 'tanks', cost: 420, name: { en: 'Long-Range Tanks', zh: '远程油箱' },
-      desc: { en: 'Twin belly tanks add 30% fuel capacity and stretch your range on long overwater legs.', zh: '机腹加装副油箱，燃油容量提升 30%，跨海航段更从容。' } },
-    { id: 'deice', cost: 480, name: { en: 'De-Ice Boots', zh: '机翼除冰套' },
-      desc: { en: 'Heated leading-edge boots slow ice build-up in storm fronts and shed it fast when you descend.', zh: '机翼前缘电热除冰套：风暴中结冰更慢，下降时除冰更快。' } },
-    { id: 'engine', cost: 560, name: { en: 'Tuned Engines', zh: '调校引擎' },
-      desc: { en: 'Blueprinted cylinders and fine-pitch props: +15% thrust and a cooler cruise.', zh: '精调气缸与细距桨叶：推力提升 15%，巡航温度更低。' } },
-    { id: 'gear', cost: 440, name: { en: 'Tundra Gear', zh: '苔原起落架' },
-      desc: { en: 'Wide low-pressure tyres and stronger brakes: +22% braking and gentler rough-ground landings.', zh: '宽胎低压轮胎与强化刹车：制动力提升 22%，崎岖地面迫降更安全。' } },
-    { id: 'lamps', cost: 380, name: { en: 'Night Lamps', zh: '夜航灯组' },
-      desc: { en: 'LED landing lamps and brighter field lighting: the runway and approach lights read clearly from twice as far.', zh: 'LED 着陆灯与增强场灯：跑道与进近灯从两倍距离外清晰可见。' } }
+    { id: 'engine', costs: [320, 560, 860], name: { en: 'Engine', zh: '引擎' },
+      desc: { en: 'I–III: +6% thrust & climb per tier, cooler cruise, brighter prop arc.', zh: 'I–III 级：每级推力与爬升 +6%，巡航更凉，桨弧更亮。' } },
+    { id: 'gear', costs: [280, 480, 760], name: { en: 'Skis & Brakes', zh: '雪橇与刹车' },
+      desc: { en: 'I–III: +10% braking per tier, +5% touchdown-zone window, lighter rough-ground drag, coloured skis.', zh: 'I–III 级：每级制动 +10%、接地区域窗口 +5%，崎岖地面阻力更小，雪橇换色。' } },
+    { id: 'deice', costs: [300, 520, 820], name: { en: 'De-ice Coils', zh: '除冰线圈' },
+      desc: { en: 'I–III: −26% ice build per tier and faster shedding below the cloud deck.', zh: 'I–III 级：每级结冰速度 −26%，云底以下除冰更快。' } },
+    { id: 'tanks', costs: [260, 460, 740], name: { en: 'Long-Range Tank', zh: '远程油箱' },
+      desc: { en: 'I–III: +12% fuel capacity per tier on the belly tank pods.', zh: 'I–III 级：机腹油箱每级提升 12% 燃油容量。' } },
+    { id: 'lamps', costs: [240, 420, 680], name: { en: 'Radio & Lights', zh: '电台与航灯' },
+      desc: { en: 'I–III: +2.5 m gate capture radius & +1% gate pay per tier, antenna mast and brighter lamps.', zh: 'I–III 级：每级光环捕获半径 +2.5 米、光环报酬 +1%，加装天线桅杆与更亮航灯。' } }
   ];
 
   // ---- Feats (achievements) & ranks ----
@@ -265,6 +269,15 @@
     { id: 'night_owl', name: { en: 'Night Owl', zh: '夜航常客' }, desc: { en: 'Complete five contracts after dark.', zh: '完成五份夜间邮件合同。' } },
     { id: 'centurion', name: { en: 'Coast Courier', zh: '千里邮差' }, desc: { en: 'Earn 5,000 career credits.', zh: '生涯累计收入达到 5000 积分。' } },
     { id: 'vesper', name: { en: 'Vesper Slayer', zh: '超越暮星' }, desc: { en: 'Beat the rival ghost mail plane VESPER to touchdown.', zh: '在着陆前击败幽灵邮机“暮星号”。' } },
+    { id: 'festival_ring', name: { en: 'Festival Flyer', zh: '庆典穿环' }, desc: { en: 'Fly through a festival burst ring during an aurora surge.', zh: '在极光涌动期间穿过一道庆典烟花环。' } },
+    { id: 'pb_beat', name: { en: 'New Horizon', zh: '刷新纪录' }, desc: { en: 'Beat your personal best time on any contract.', zh: '在任意合同上刷新个人最佳时间。' } },
+    { id: 'storm_landing', name: { en: 'Storm Landfall', zh: '风暴着陆' }, desc: { en: 'Complete a storm-front contract with a runway landing.', zh: '在风暴锋面合同上完成跑道着陆。' } },
+    { id: 'school_grad', name: { en: 'Flight School Grad', zh: '飞行学校毕业' }, desc: { en: 'Pass all five Flight School lessons.', zh: '通过飞行学校的全部五节课程。' } },
+    { id: 'letters_all', name: { en: 'Postmaster', zh: '邮政总长' }, desc: { en: 'Deliver all twelve letters to complete the album.', zh: '送达全部十二封信，集齐整本信册。' } },
+    { id: 'upgrade_owner', name: { en: 'Refit Owner', zh: '全系改装' }, desc: { en: 'Own at least one tier in all five upgrade lines.', zh: '五条改装线各拥有至少一级。' } },
+    { id: 'whiteout_surv', name: { en: 'Whiteout Survivor', zh: '白障幸存者' }, desc: { en: 'Fly safely through an aurora whiteout event.', zh: '安全飞越一次极光白障事件。' } },
+    { id: 'tier_master', name: { en: 'Master Mechanic', zh: '首席机械师' }, desc: { en: 'Fully upgrade any line to Tier III.', zh: '将任意一条改装线升到 III 级。' } },
+    { id: 'rival_crush', name: { en: 'Vesper Demolition', zh: '完胜暮星' }, desc: { en: 'Beat VESPER to touchdown by 15 seconds or more.', zh: '领先暮星号 15 秒以上完成着陆。' } },
     { id: 'coast_legend', name: { en: 'Coast Legend', zh: '海岸传奇' }, desc: { en: 'Complete all twelve contracts of the Aurora Post career.', zh: '完成极光邮政的全部十二份合同。' } }
   ];
   D.RANKS = [
@@ -282,6 +295,7 @@
     storm: { wind: 1.28, ice: 1.35, events: 4, pay: 1.25, list: [0.24, 0.42, 0.60, 0.78] }
   };
   D.SETTINGS_DEFAULT = { difficulty: 'standard', hudScale: 1.0, reduceFlash: false, colorblind: false, volume: 0.8, invertPitch: false };
+  D.MAX_TIER = 3;
   D.HUD_SCALES = [0.85, 1.0, 1.1];
 
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----

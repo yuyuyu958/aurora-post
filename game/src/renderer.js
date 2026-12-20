@@ -14,6 +14,12 @@
   const WARM = U.vnorm([-0.72, 0.3, 0.45]);                    // low afterglow key light (warms left/rear surfaces at dusk)
   const FILL = U.vnorm([-0.25, 0.35, 0.9]);                    // soft viewer-side fill/rim for south-facing island slopes
   const FOG_BASE = [0.055, 0.145, 0.23], FOG_STORM = [0.04, 0.055, 0.10];
+  // Aurora Festival launch sites: [x, z, groundOffsetY, phase, r, g, b, reflectionX, reflectionZ]
+  const FEST_SITES = [
+    [2090, 420, 56, 1.08, 1.0, 0.78, 0.35, 1990, 640, 0.40], [1825, 935, 50, 0.0, 0.35, 1.0, 0.86, 1720, 1180, 0.85],
+    [2710, -2090, 58, 1.42, 1.0, 0.46, 0.62, 2640, -1770, 1.55], [2260, -2080, 46, 1.26, 0.78, 0.52, 1.0, 2200, -1820, 1.55],
+    [860, 3330, 56, 0.99, 1.0, 0.62, 0.28, 1090, 3140, 1.05], [2985, -2170, 48, 1.70, 0.48, 0.82, 1.0, 3040, -1900, 1.55]
+  ];
   const Q = { solid: [], add: [] };
   const SHALLOW_BUF = new Float32Array(24); // reused every frame for the sea uniform (no per-frame allocation)
   const CC_SCRATCH = [];                    // reused cloud sort records for collectSprites
@@ -718,6 +724,31 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       if (white) sp('glow', bc.x, bc.y, bc.z, 9, 0.92, 0.97, 1.0, 0.55 + 0.4 * k, 0);
       else sp('glow', bc.x, bc.y, bc.z, 9, 0.25, 1.0, 0.55, 0.55 + 0.4 * k, 0);
     });
+    // ---- Aurora Festival fireworks: rocket ascent, radial burst shells, core flash and harbour water reflections ----
+    if (scene.festival) {
+      for (let i = 0; i < FEST_SITES.length; i++) {
+        const s = FEST_SITES[i], bx = s[0], bz = s[1], by = AP.Terrain.groundAt(bx, bz) + s[2];
+        const cyc = 2.5 + (i % 3) * 0.32, p = ((((t * 1.0 + s[3]) % cyc) + cyc) % cyc) / cyc;
+        const sc = s[9] || 1;
+        if (p < 0.2) {
+          const k = p / 0.2;
+          sp('glow', bx, by + k * 74, bz, 26 * sc, 1.0, 0.88, 0.6, 0.85, 0);
+          sp('soft', bx, by + k * 74, bz, 46 * sc, 0.9, 0.62, 0.38, 0.18, 0);
+        } else if (p < 0.94) {
+          const bp = (p - 0.2) / 0.74, a = Math.pow(1 - bp, 0.75), cyy = by + 96 - bp * bp * 14, rad = 42 + bp * 150, col = [s[4], s[5], s[6]];
+          if (bp < 0.28) sp('glow', bx, cyy, bz, 140 * sc * (1 - bp * 2.8), col[0], col[1], col[2], 0.30 * (1 - bp * 2.2), 0);
+          for (let k = 0; k < 22; k++) {
+            const an = k * 0.2856 + i * 0.7, el = Math.sin(an * 2 + i) * 0.36 + 0.18;
+            const dx = Math.cos(an) * rad, dz = Math.sin(an) * rad * 0.42, dyy = el * rad - bp * bp * 36;
+            sp('glow', bx + dx, cyy + dyy, bz + dz, (22 + 16 * (1 - bp)) * sc, col[0], col[1], col[2], 0.9 * a, 0);
+            if (k % 4 === 0) sp('glow', bx + dx * 0.42, cyy + dyy * 0.42, bz + dz * 0.42, 10 * sc, 1.0, 1.0, 1.0, 0.3 * a, 0);
+            if (k % 3 === 1) sp('glow', bx + dx * 1.22, cyy + dyy * 1.22 + bp * bp * 12, bz + dz * 1.22, 13 * sc * (1 - bp * 0.5), col[0], col[1], col[2], 0.5 * a * a, 0);
+          }
+          // water reflection: vertical shimmering streaks on the bay below the harbour
+          if (s[7] !== undefined) for (let k = 0; k < 6; k++) sp('glow', s[7] + Math.sin(i + k * 1.3) * 3.2, 1.4, s[8] + k * 3.6, 52 - k * 6.5, col[0], col[1], col[2], 0.26 * a * (1 - k / 7), 0);
+        }
+      }
+    }
     // ---- personal-best ghost: compact teal ribbon trail ----
     if (scene.pbGhost) {
       const gh = scene.pbGhost, fx = Math.sin(gh.yaw), fz = -Math.cos(gh.yaw), rx3 = Math.cos(gh.yaw), rz3 = Math.sin(gh.yaw);
