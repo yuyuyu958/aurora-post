@@ -384,6 +384,24 @@
       f.propAngle = (f.propAngle || 0) + dt * (8 + (0.5 + 0.08 * Math.sin(G.time * 0.8)) * 80);
       scene.plane = planeVisual(f, 0.5 + 0.08 * Math.sin(G.time * 0.8), true);
       scene.plane.trails = null;
+      if (G.shotStaged && G.stageKind === 'title' && G.cam) {
+        // staged cover: festival bursts, VESPER ghost and a harbour searchlight framed in the open sky beside the board
+        const cam = G.cam, tanV = Math.tan(U.rad(cam.fov) * 0.5), tanH = tanV * cam.aspect;
+        const rayAt = (sx, sy, dist) => {
+          const nx = (sx - 640) / 640, ny = (360 - sy) / 360;
+          const dx = cam.fwd[0] + cam.right[0] * nx * tanH + cam.up[0] * ny * tanV, dy = cam.fwd[1] + cam.right[1] * nx * tanH + cam.up[1] * ny * tanV, dz = cam.fwd[2] + cam.right[2] * nx * tanH + cam.up[2] * ny * tanV, L = Math.hypot(dx, dy, dz) || 1;
+          return { x: cam.eye[0] + dx / L * dist, y: cam.eye[1] + dy / L * dist, z: cam.eye[2] + dz / L * dist };
+        };
+        scene.festival = true;
+        scene.festSites = [[582, 222, 430, 1.30, 1.0, 0.78, 0.35, 0.32, 0.16], [708, 266, 430, 1.55, 0.78, 0.52, 1.0, 0.32, 0.16], [176, 372, 460, 1.75, 0.35, 1.0, 0.86, 0.34, 0.17], [452, 352, 500, 1.36, 1.0, 0.46, 0.62, 0.34, 0.17]].map(a => {
+          const w = rayAt(a[0], a[1], a[2]);
+          return [w.x, w.z, 0, a[3], a[4], a[5], a[6], undefined, undefined, a[7], w.y - 98, a[8]];
+        });
+        const vp = rayAt(674, 340, 125), cyaw = Math.atan2(cam.fwd[0], -cam.fwd[2]);
+        scene.rival = { x: vp.x, y: vp.y, z: vp.z, yaw: cyaw - 0.8, pitch: 0.04, roll: 0 };
+        const ep = rayAt(614, 424, 220), hx = cam.fwd[0] * 0.12 - cam.right[0] * 0.99, hz = cam.fwd[2] * 0.12 - cam.right[2] * 0.99, hl = Math.hypot(hx, hz) || 1;
+        scene.harbourBeams = [{ x: ep.x, y: ep.y, z: ep.z, ang: Math.atan2(-hx / hl, -hz / hl), tilt: 0.96 }];
+      }
       return scene;
     }
     const M_ = G.mission, rpmV = st === 'paused' ? 0.3 : (f.onGround && !f.landed && f.throttle < 0.05 ? 0.18 : 0.25 + f.throttle * 0.75);

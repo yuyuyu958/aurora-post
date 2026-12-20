@@ -23,6 +23,7 @@
   const Q = { solid: [], add: [] };
   const SHALLOW_BUF = new Float32Array(24); // reused every frame for the sea uniform (no per-frame allocation)
   const CC_SCRATCH = [];                    // reused cloud sort records for collectSprites
+  let ICE_FLOES = [];                       // sparse ice-floe sparkle points around the shallows (built once in buildWeatherData)
 
   // ---------------- Camera ----------------
   AP.Camera = {
@@ -381,6 +382,8 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         c.puffs.push({ dx: Math.cos(a) * rad * 1.35, dy: (cr() - 0.45) * c.r * 0.32, dz: Math.sin(a) * rad * 0.7, s: c.r * (0.62 + cr() * 0.5), sh: 0.72 + cr() * 0.34 });
       }
     });
+    ICE_FLOES = [];
+    { const ir = U.rng(6161); for (let k = 0; k < 22; k++) { const sh = D.SHALLOW[k % D.SHALLOW.length], an = ir() * 6.283, rr = sh[2] * (1.02 + ir() * 0.3); ICE_FLOES.push({ x: sh[0] + Math.cos(an) * rr, z: sh[1] + Math.sin(an) * rr, ph: ir() * 6.28, s: 2.2 + ir() * 3.4 }); } }
     stormPuffs = [];
     const sr = U.rng(9001);
     for (let i = 0; i < 13; i++) {
@@ -582,6 +585,11 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(M.mul(M.transRotY(l.x, l.lanternY, l.z, ang), M.rotX(tilt)), I4));
       gl.drawArrays(gl.TRIANGLES, 0, Q.search.count);
     });
+    if (scene.harbourBeams) scene.harbourBeams.forEach(hb => {
+      bindAdd(Q.search);
+      gl.uniformMatrix4fv(addP.u.uModel, false, M.mul(M.mul(M.transRotY(hb.x, hb.y, hb.z, hb.ang), M.rotX(hb.tilt)), I4));
+      gl.drawArrays(gl.TRIANGLES, 0, Q.search.count);
+    });
     // harbour searchlight mast at Kestrel town: sweeps the skyline above the approach for the landing view
     if (!AP.DBG || AP.DBG.indexOf('b') < 0) {
       const hy = AP.Terrain.groundAt(2710, -2090) + 34, hang = t * 0.42 + 1.14, htilt = 0.86 + 0.08 * Math.sin(t * 0.27 + 2);
@@ -716,7 +724,21 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       const l = L[i]; let a = l.a, sz = l.size, r = l.r, g = l.g, b = l.b;
       if (l.blink === 2) { const p = 0.5 + 0.5 * Math.sin(t * 2.6 + l.phase * 3.0); a *= 0.22 + 0.78 * p * p; }
       else if (l.blink === 3) { const p = (t * 0.95 + l.phase) % 1; const on = p < 0.045 || (p > 0.13 && p < 0.17); a *= on ? 1 : 0.08; }
+      if (l.blink === 0 && i % 17 === 5) a *= 0.80 + 0.20 * Math.sin(t * 2.3 + i * 1.7); // subtle window/lamp flicker
       sp('glow', l.x, l.y, l.z, sz, r, g, b, a, 0);
+    }
+    // ---- harbour life: slow-moving boat lamps and sparkling ice floes (capped tiny counts) ----
+    for (let hi = 0; hi < Math.min(4, D.HARBORS.length); hi++) {
+      const hb = D.HARBORS[hi];
+      for (let b = 0; b < 2; b++) {
+        const an = t * 0.045 * (b ? 1 : -1) + hi * 1.7 + b * 2.4, rr = hb.r * (0.45 + b * 0.25);
+        sp('glow', hb.x + Math.cos(an) * rr, 4.2, hb.z + Math.sin(an) * rr, 3.6, b ? 0.72 : 1.0, b ? 0.9 : 0.78, b ? 1.0 : 0.42, 0.85, 0);
+      }
+    }
+    for (let i = 0; i < ICE_FLOES.length; i++) {
+      const fl = ICE_FLOES[i], tw = Math.max(0, Math.sin(t * 1.9 + fl.ph)), gl = Math.pow(tw, 6);
+      if (gl > 0.03) sp('glow', fl.x, 1.2, fl.z, 3.6 + fl.s, 0.62, 0.86, 1.0, 0.55 * gl, 0);
+      if (gl > 0.25) sp('glow', fl.x + 1.5, 1.6, fl.z + 1.2, 2.4 + fl.s * 0.5, 1.0, 1.0, 1.0, 0.5 * (gl - 0.25), 0);
     }
     // aerodrome rotating beacons (white / green)
     AP.World.beacons.forEach(bc => {
@@ -726,16 +748,17 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
     });
     // ---- Aurora Festival fireworks: rocket ascent, radial burst shells, core flash and harbour water reflections ----
     if (scene.festival) {
-      for (let i = 0; i < FEST_SITES.length; i++) {
-        const s = FEST_SITES[i], bx = s[0], bz = s[1], by = AP.Terrain.groundAt(bx, bz) + s[2];
+      const sites = scene.festSites || FEST_SITES;
+      for (let i = 0; i < sites.length; i++) {
+        const s = sites[i], bx = s[0], bz = s[1], by = s[10] !== undefined ? s[10] : AP.Terrain.groundAt(bx, bz) + s[2];
         const cyc = 2.5 + (i % 3) * 0.32, p = ((((t * 1.0 + s[3]) % cyc) + cyc) % cyc) / cyc;
-        const sc = s[9] || 1;
+        const sc = s[9] || 1, rsc = s[11] === undefined ? 1 : s[11];
         if (p < 0.2) {
           const k = p / 0.2;
           sp('glow', bx, by + k * 74, bz, 26 * sc, 1.0, 0.88, 0.6, 0.85, 0);
           sp('soft', bx, by + k * 74, bz, 46 * sc, 0.9, 0.62, 0.38, 0.18, 0);
         } else if (p < 0.94) {
-          const bp = (p - 0.2) / 0.74, a = Math.pow(1 - bp, 0.75), cyy = by + 96 - bp * bp * 14, rad = 42 + bp * 150, col = [s[4], s[5], s[6]];
+          const bp = (p - 0.2) / 0.74, a = Math.pow(1 - bp, 0.75), cyy = by + 96 - bp * bp * 14 * rsc, rad = (42 + bp * 150) * rsc, col = [s[4], s[5], s[6]];
           if (bp < 0.28) sp('glow', bx, cyy, bz, 140 * sc * (1 - bp * 2.8), col[0], col[1], col[2], 0.30 * (1 - bp * 2.2), 0);
           for (let k = 0; k < 22; k++) {
             const an = k * 0.2856 + i * 0.7, el = Math.sin(an * 2 + i) * 0.36 + 0.18;
@@ -916,9 +939,22 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
       }
     }
     if (scene.dropPod) {
-      const p = scene.dropPod;
-      sp('glow', p.x, p.y, p.z, 2.6, 1.0, 0.72, 0.32, 0.95, 0);
-      sp('glow', p.x, p.y + 2.2, p.z, 1.7, 1.0, 0.92, 0.8, 0.55, 0);
+      const p = scene.dropPod, bl = Math.sin(t * 11) > 0 ? 1 : 0.18;
+      if (!p.landed) {
+        // parachute canopy dome above the parcel, shroud glow, warm beacon and blinking strobe
+        for (let k = -2; k <= 2; k++) sp('soft', p.x + k * 1.15, p.y + 4.4 - Math.abs(k) * 0.35, p.z, 3.4 - Math.abs(k) * 0.3, 0.94, 0.90, 0.80, 0.62, 0);
+        sp('glow', p.x, p.y + 4.6, p.z, 4.6, 1.0, 0.86, 0.56, 0.34, 0);
+        sp('glow', p.x, p.y, p.z, 2.6, 1.0, 0.72, 0.32, 0.95, 0);
+        sp('glow', p.x, p.y, p.z, 1.5, 1.0, 0.95, 0.82, 0.9, 0);
+        sp('glow', p.x, p.y + 1.6, p.z, 2.0, 1.0, 0.25, 0.15, bl, 0);
+      } else {
+        // landed marker: expanding teal/amber flare ring, beacon strobe and soft snow splash
+        const k = U.sat((p.landT || 0) / 4.8), rr = 4 + k * 20, gy = p.y - 0.2;
+        for (let j = 0; j < 12; j++) { const an = j * 0.5236; sp('glow', p.x + Math.cos(an) * rr, gy + 0.9, p.z + Math.sin(an) * rr * 0.8, 3.0, j % 2 ? 1.0 : 0.35, j % 2 ? 0.78 : 1.0, j % 2 ? 0.36 : 0.86, (1 - k) * 0.9, 0); }
+        sp('glow', p.x, gy + 2.0, p.z, 3.0, 1.0, 0.74, 0.34, 0.95, 0);
+        sp('glow', p.x, gy + 2.8, p.z, 2.2, 1.0, 0.25, 0.15, bl, 0);
+        for (let j = 0; j < 4; j++) sp('soft', p.x + (j - 1.5) * 1.6, gy + 1.6 + k * 3.2, p.z + ((j % 2) ? 1 : -1) * 1.2, 3.2 + k * 5.5, 0.92, 0.94, 1.0, (1 - k) * 0.42, 0);
+      }
     }
     // ---- precipitation around the camera: snow flakes or rain streaks ----
     const precip = W.precip || 'none', amt = W.amount === undefined ? 0 : W.amount, ctr = pl || { x: eye[0], y: eye[1], z: eye[2] };

@@ -633,7 +633,7 @@
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, span = Math.max(x1 - x0, z1 - z0, 2000) * 1.32;
     return { cx, cz, span };
   }
-  function drawRouteMap(ctx, report, x, y, w, h) {
+  function drawRouteMap(ctx, report, x, y, w, h, replayT) {
     const bb = mapBBox(report), t = AP.Terrain, cx = x + w / 2, cy = y + h / 2, sc = Math.min(w, h) / bb.span; // px per metre
     const toPx = (wx, wz) => [cx + (wx - bb.cx) * sc, cy + (wz - bb.cz) * sc];
     ctx.save(); UI.rrect(ctx, x, y, w, h, 7); ctx.clip();
@@ -671,8 +671,26 @@
       ctx.strokeStyle = hit ? C.teal : C.red; ctx.lineWidth = 2; ctx.stroke();
       if (it.type === 'drop') UI.text(ctx, '★', px, py - 8, FONT(700, 12), C.amberHi, 'center');
     });
+    // animated replay: bright re-traced line, moving plane dot and ticked gate rings up to the replay head (0.6 s sweep)
+    {
+      const rp = replayT === undefined ? 1 : U.sat(replayT / 0.6), tot = sm.length ? (sm[sm.length - 1].t || 1) : 1, headT = tot * rp;
+      for (let i = 1; i < sm.length; i++) {
+        if (sm[i - 1].t > headT) break;
+        const a = sm[i - 1], b = sm[i], p1 = toPx(a.x, a.z), p2 = toPx(b.x, b.z);
+        ctx.strokeStyle = 'rgba(255,232,170,0.92)'; ctx.lineWidth = 2.3; ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+      }
+      let hi = 0; while (hi < sm.length - 1 && sm[hi + 1].t <= headT) hi++;
+      const hp = sm.length ? toPx(sm[hi].x, sm[hi].z) : toPx(bb.cx, bb.cz);
+      ctx.beginPath(); ctx.arc(hp[0], hp[1], 8, 0, 6.2832); ctx.fillStyle = 'rgba(77,240,207,0.26)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(hp[0], hp[1], 4.2, 0, 6.2832); ctx.fillStyle = '#fff4e0'; ctx.fill(); ctx.strokeStyle = C.amber; ctx.lineWidth = 1.6; ctx.stroke();
+      report.route.items.forEach((it, i) => {
+        if (it.type !== 'ring' || i >= report.ringsHit) return;
+        let best = 1e18, tg = 1; sm.forEach(sm2 => { const d = (sm2.x - it.x) * (sm2.x - it.x) + (sm2.z - it.z) * (sm2.z - it.z); if (d < best) { best = d; tg = sm2.t; } });
+        if (tg <= headT + 0.02) { const [px, py] = toPx(it.x, it.z); ctx.beginPath(); ctx.arc(px, py, 7.6, 0, 6.2832); ctx.strokeStyle = 'rgba(255,220,140,0.85)'; ctx.lineWidth = 1.7; ctx.stroke(); UI.text(ctx, '✓', px, py + 3.4, FONT(700, 9.5), '#ffe6a8', 'center'); }
+      });
+    }
     // start & landing markers + airport labels
-    const from = AP.Mission.apById(report.route.fromId), to = report.route.destId ? AP.Mission.apById(report.route.destId) : null;
+    const from = AP.Mission.apById(report.route.fromId), to = report.route.destId ? AP.Mission.apById(report.route.destId) : (report.destAp || null);
     const [fx, fy] = toPx(sm[0].x, sm[0].z); ctx.beginPath(); ctx.arc(fx, fy, 5, 0, 6.2832); ctx.fillStyle = C.amber; ctx.fill();
     UI.text(ctx, AP.D(from.name).toUpperCase(), fx + 9, fy + 4, FONT(700, 11), C.amberHi, 'left');
     if (to) {
@@ -731,7 +749,7 @@
     UI.text(ctx, L('db.route'), 42, 96, FONT(700, 13), C.amber, 'left');
     const pbTxt = r.pb && r.pb.delta !== undefined ? '  ·  PB ' + (r.pb.delta <= 0 ? '−' : '+') + Math.abs(r.pb.delta).toFixed(1) + 's' : '';
     UI.text(ctx, (r.cleanGates ? L('db.cleanFlight') : L('hg.selected')) + pbTxt, 438, 96, FONT(700, 10.5), pbTxt && r.pb.delta <= 0 ? C.teal : r.cleanGates ? C.teal : C.dim, 'right');
-    drawRouteMap(ctx, r, 40, 106, 400, 234);
+    drawRouteMap(ctx, r, 40, 106, 400, 234, g.debriefT === undefined ? 9 : g.debriefT);
     // map legend
     const ly = 362;
     const rlg = ctx.createLinearGradient(42, 0, 110, 0); rlg.addColorStop(0, '#3cebcd'); rlg.addColorStop(1, '#ffb347');

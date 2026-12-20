@@ -562,8 +562,9 @@
             M.dropsOk++; const bull = dh <= 45; if (bull) M.dropsBull++;
             M.dropAcc.push({ dh, agl, bull });
             const gy = T.groundAt(f.x, f.z);
-            M.dropPod = { x: f.x, y: f.y - 2.2, z: f.z, vy: 1.5, t: 0, gy, tx: it.x, tz: it.z, sx: f.x, sz: f.z, landY: T.groundAt(it.x, it.z) };
+            M.dropPod = { x: f.x, y: f.y - 2.2, z: f.z, vy: 1.5, t: 0, gy, tx: it.x, tz: it.z, sx: f.x, sz: f.z, landY: T.groundAt(it.x, it.z), landed: false, landT: 0 };
             MS.event(M, 'good', bull ? 'ev.dropBull' : 'ev.dropOk', { d: Math.round(dh) });
+            MS.radio(G, 'radio.dropAway', {});
             MS.radio(G, bull ? 'radio.bull' : 'radio.dropOk', { d: Math.round(dh) });
             G.toast(bull ? 'ring' : 'ok');
             M.idx++;
@@ -579,9 +580,12 @@
 
     // --- cargo pod animation (visual) ---
     if (M.dropPod) {
-      const p = M.dropPod; p.t += dt; p.vy += 9.8 * dt * 0.55; p.y -= p.vy * dt;
-      const k = U.sat(p.t / 2.6); p.x = U.lerp(p.sx, p.tx, k); p.z = U.lerp(p.sz, p.tz, k);
-      if (p.t > 2.8 || p.y <= T.groundAt(p.x, p.z) + 1.2) M.dropPod = null;
+      const p = M.dropPod; p.t += dt;
+      if (!p.landed) {
+        p.vy += 9.8 * dt * 0.55; p.y -= p.vy * dt;
+        const k = U.sat(p.t / 2.6); p.x = U.lerp(p.sx, p.tx, k); p.z = U.lerp(p.sz, p.tz, k);
+        if (p.t > 2.8 || p.y <= T.groundAt(p.x, p.z) + 1.4) { p.y = T.groundAt(p.x, p.z) + 1.2; p.landed = true; p.landT = 0; }
+      } else { p.landT += dt; if (p.landT > 5.0) M.dropPod = null; }
     }
     if (M.lastSample >= 0.4) { M.lastSample = 0; MS.sample(M, f, true); }
   };

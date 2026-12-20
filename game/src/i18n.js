@@ -7,7 +7,7 @@ window.AP = window.AP || {};
   AP.lang = 'en';
   const S = {
     en: {
-      'tagline': 'NIGHT MAIL OVER THE SHATTERED COAST', 'tagline2': 'TWIN-PROP MAIL · AURORA SKIES · SIX ISLAND STRIPS', 'pressEnter': 'PRESS ENTER TO FLY',
+      'tagline': 'NIGHT MAIL OVER THE SHATTERED COAST', 'tagline2': 'RIVAL RACE · FESTIVAL · 15 UPGRADES · FLIGHT SCHOOL · 12 LETTERS', 'pressEnter': 'PRESS ENTER TO FLY',
       'board': 'ROUTE BOARD', 'contractN': 'CONTRACT {n} / {t}', 'pay': 'PAY', 'par': 'PAR TIME', 'dist': 'DISTANCE', 'wind': 'WIND', 'cargo': 'CARGO',
       'weather': 'WEATHER', 'clear': 'CLEAR NIGHT', 'storm': 'STORM FRONT', 'fly': 'ENTER — FLY', 'hangar': 'H — HANGAR', 'feats': 'T — FEATS', 'locked': 'LOCKED',
       'done': 'DONE', 'credits': 'CREDITS', 'pilot': 'PILOT', 'featsShort': 'FEATS', 'nm': 'NM', 'kt': 'KT', 'kg': 'KG', 'type.gates': 'AURORA GATES',
@@ -75,7 +75,7 @@ window.AP = window.AP || {};
       'set.saved': 'Settings save automatically and persist between sessions.', 'set.back': 'ESC / O — BACK TO ROUTE BOARD', 'set.keys': 'Click a row or press ESC / O to close',
       'pb.best': 'PERSONAL BEST', 'pay.diff': 'Difficulty {d} pay factor ({p}%)',
       'radio.festival': 'Harbour Festival! Fireworks over the towns — burst rings pay.', 'pay.festival': 'Festival burst ring bonus ({n})', 'ev.festivalRing': 'Festival burst ring {n} — bonus credited',
-      'hg.tier': 'Tier {n}', 'hg.maxed': 'MAX TIER', 'hg.tierPips': 'T{s}/3',
+      'hg.tier': 'Tier {n}', 'hg.maxed': 'MAX TIER', 'hg.tierPips': 'T{s}/3', 'radio.dropAway': 'Post Office: Parcel away — chute open, beacon blinking.',
       'hud.radio': 'CO-PILOT RADIO', 'radio.standby': 'Standing by…', 'radio.ground': 'Ground: Runway {rwy} clear — wind {wd}/{wk}.',
       'radio.gate': 'Control: Gate {n}/{t} clean — {d} m off centre.', 'radio.gateMiss': 'Control: Gate {n} missed — circle back.',
       'radio.course': 'Control: Gates clean — contact {ap} Tower.', 'radio.tower': '{ap} Tower: Rwy {rwy}, cleared to land.',
@@ -128,7 +128,7 @@ window.AP = window.AP || {};
       'ui.bigmapClose': 'M — CLOSE MAP'
     },
     zh: {
-      'tagline': '碎片海岸的夜航邮路', 'tagline2': '双发螺旋桨邮政机 · 极光夜空 · 六座海岛跑道', 'pressEnter': '按回车键起飞', 'board': '航线板', 'contractN': '合同 {n} / {t}', 'pay': '报酬', 'par': '标准用时',
+      'tagline': '碎片海岸的夜航邮路', 'tagline2': '暮星竞速 · 焰火庆典 · 15 项改装 · 飞行学校 · 12 封信件', 'pressEnter': '按回车键起飞', 'board': '航线板', 'contractN': '合同 {n} / {t}', 'pay': '报酬', 'par': '标准用时',
       'dist': '航程', 'wind': '风向风速', 'cargo': '邮件载重', 'weather': '天气', 'clear': '晴朗夜空', 'storm': '风暴锋面', 'fly': '回车 — 起飞', 'hangar': 'H — 机库', 'feats': 'T — 成就',
       'locked': '未解锁', 'done': '已完成', 'credits': '积分', 'pilot': '飞行员', 'featsShort': '成就', 'nm': '海里', 'kt': '节', 'kg': '千克', 'type.gates': '极光环线',
       'type.drop': '低空投递', 'type.precision': '精准着陆', 'type.storm': '风暴快线', 'type.lighthouse': '灯塔补给',
@@ -193,7 +193,7 @@ window.AP = window.AP || {};
       'set.saved': '设置会自动保存并在下次启动时保持。', 'set.back': 'ESC / O — 返回航线板', 'set.keys': '点击选项，或按 ESC / O 关闭',
       'pb.best': '个人最佳', 'pay.diff': '难度 {d} 报酬系数（{p}%）',
       'radio.festival': '海港庆典！各镇烟花齐放——穿过烟花环有奖励。', 'pay.festival': '庆典烟花环奖励（{n} 个）', 'ev.festivalRing': '庆典烟花环 {n} — 奖励已计入',
-      'hg.tier': '等级 {n}', 'hg.maxed': '已满级', 'hg.tierPips': 'T{s}/3',
+      'hg.tier': '等级 {n}', 'hg.maxed': '已满级', 'hg.tierPips': 'T{s}/3', 'radio.dropAway': '邮局：邮包已投放——降落伞打开，信标闪烁。',
       'hud.radio': '副驾驶电台', 'radio.standby': '守听中…', 'radio.ground': '地面：{rwy} 号跑道已放行 — 风 {wd}/{wk}。',
       'radio.gate': '管制：{n}/{t} 号光环通过 — 偏 {d} 米。', 'radio.gateMiss': '管制：{n} 号光环未过 — 盘旋重试。',
       'radio.course': '管制：光环全过 — 联系 {ap} 塔台。', 'radio.tower': '{ap} 塔台：{rwy} 号跑道可以降落。',
