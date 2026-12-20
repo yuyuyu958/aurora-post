@@ -396,6 +396,23 @@
     { id: 'skarn_foothills', x: -700, z: -2500, name: { en: 'Skarn Foothills', zh: '斯卡恩山脚' } }
   ];
 
+  // ---- Harbour town reputation tiers: deliveries & landings build standing -> pay bonuses + maintenance discounts ----
+  D.TOWN_REP_TIERS = [
+    { at: 0, id: 'stranger', name: { en: 'Stranger', zh: '陌生人' }, bonusPct: 0, maintDisc: 0 },
+    { at: 4, id: 'friend', name: { en: 'Friend', zh: '朋友' }, bonusPct: 1, maintDisc: 5 },
+    { at: 10, id: 'regular', name: { en: 'Regular', zh: '常客' }, bonusPct: 2, maintDisc: 10 },
+    { at: 20, id: 'patron', name: { en: 'Patron', zh: '资助人' }, bonusPct: 3, maintDisc: 15 },
+    { at: 35, id: 'hero', name: { en: 'Harbour Hero', zh: '港口英雄' }, bonusPct: 5, maintDisc: 25 }
+  ];
+
+  // ---- Night sky events: timed windows each sortie (corona -> moonbow -> meteor shower -> satellite train) ----
+  D.SKY_EVENTS = [
+    { id: 'corona', frac: 0.14, bonusPct: 2, name: { en: 'Aurora Corona', zh: '极光日冕' }, radio: 'radio.skyCorona' },
+    { id: 'moonbow', frac: 0.32, bonusPct: 2, name: { en: 'Moonbow', zh: '月虹' }, radio: 'radio.skyMoonbow' },
+    { id: 'meteor', frac: 0.50, bonusPct: 2, name: { en: 'Meteor Shower', zh: '流星雨' }, radio: 'radio.skyMeteor' },
+    { id: 'sats', frac: 0.74, bonusPct: 2, name: { en: 'Satellite Train', zh: '卫星列车' }, radio: 'radio.skySats' }
+  ];
+
   // ---- Staged screenshot moments (used with ?shot=flight / ?shot=landing) ----
   D.STAGE = {
     flight: { x: 1520, z: 680, y: 140, hdg: 36, speed: 64, throttle: 0.6, fuel: 72, temp: 84, time: 168, roll: -0.06, pitch: 0.025 },

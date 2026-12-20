@@ -109,6 +109,26 @@
     if (!G.noSave) AP.Mission.saveProfile(G.profile);
   }
   function toggleSound() { AP.Audio.onKey(); const on = AP.Audio.toggle(); G.profile.sound = on; if (!G.noSave) AP.Mission.saveProfile(G.profile); }
+  // Copy the localized debrief summary; clipboard access is fully guarded with a textarea fallback (summary also kept in G.clipboardText).
+  function fallbackCopy(text) {
+    try {
+      const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) G.copyStatus = 'copied';
+    } catch (err) { /* clipboard unavailable: summary remains in G.clipboardText */ }
+  }
+  function copySummary() {
+    const text = AP.Mission.summaryText ? AP.Mission.summaryText(G) : '';
+    G.clipboardText = text; G.copyStatus = text ? 'failed' : ''; G.copyUntil = G.clock + 3;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => { G.copyStatus = 'copied'; G.copyUntil = G.clock + 3; }, () => { fallbackCopy(text); });
+      } else fallbackCopy(text);
+    } catch (err) { try { fallbackCopy(text); } catch (e2) { /* guarded */ } }
+    AP.Audio.blip(text ? 'ok' : 'warn');
+  }
   function debriefActivate(i) {
     const r = G.report; if (!r || !r.next) return;
     const ci = r.next[i]; if (ci === undefined) return;
@@ -158,6 +178,10 @@
       const ci = parseInt(id.slice(5), 10), slot = (G.report && G.report.next ? G.report.next : []).indexOf(ci);
       if (slot >= 0) { G.debriefSel = slot; debriefActivate(slot); }
     }
+    else if (id === 'replay:play') { if (G.report) { G.replayPlaying = !G.replayPlaying; if (G.replayPlaying && (G.replayT || 0) >= G.report.time) G.replayT = 0; AP.Audio.blip('click'); } }
+    else if (id === 'replay:speed') { const sp = [1, 2, 4], i = sp.indexOf(G.replaySpeed || 1); G.replaySpeed = sp[(i + 1) % sp.length]; AP.Audio.blip('click'); }
+    else if (id === 'replay:scrub') { if (G.report) { G.replayT = U.sat(((AP.UI.hx === undefined ? 176 : AP.UI.hx) - 98) / 172) * G.report.time; G.replayPlaying = false; } }
+    else if (id === 'copy:summary') copySummary();
     else if (id === 'board') { gotoTitle(); }
   };
   G.toast = function (kind, arg) {
@@ -249,7 +273,8 @@
         else if (code === 'KeyX') gotoTitle();
         break;
       case 'debrief':
-        if (code === 'ArrowLeft') G.debriefSel = (G.debriefSel + 2) % 3;
+        if (code === 'Space') { if (G.report) { G.replayPlaying = !G.replayPlaying; if (G.replayPlaying && (G.replayT || 0) >= G.report.time) G.replayT = 0; AP.Audio.blip('click'); } }
+        else if (code === 'ArrowLeft') G.debriefSel = (G.debriefSel + 2) % 3;
         else if (code === 'ArrowRight') G.debriefSel = (G.debriefSel + 1) % 3;
         else if (code === 'Enter') debriefActivate(G.debriefSel);
         else if (code === 'Digit1') debriefActivate(0); else if (code === 'Digit2') debriefActivate(1); else if (code === 'Digit3') debriefActivate(2);
@@ -278,20 +303,24 @@
           G.lookYaw = U.clamp(G.lookYaw + dx * 0.0048, -1.35, 1.35);
           G.lookPitch = U.clamp(G.lookPitch - dy * 0.0034, -0.32, 0.55);
           G.lookHoldT = G.clock;
-        }
+        } else if (G.drag.scrub && G.state === 'debrief' && G.report) { G.replayT = U.sat((q[0] - 98) / 172) * G.report.time; G.replayPlaying = false; }
       }
     });
     hudc.addEventListener('pointerdown', e => {
       AP.Audio.onKey(); if (hudc.setPointerCapture) { try { hudc.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } }
       const q = logical(e); AP.UI.hx = q[0]; AP.UI.hy = q[1]; G.mouse = { x: q[0], y: q[1] };
       if (G.state === 'flight') { G.drag = { sx: q[0], sy: q[1], lx: q[0], ly: q[1], moved: false }; }
-      else G.drag = { sx: q[0], sy: q[1], lx: q[0], ly: q[1], moved: false, click: true };
+      else {
+        G.drag = { sx: q[0], sy: q[1], lx: q[0], ly: q[1], moved: false, click: true };
+        if (G.state === 'debrief' && G.report && q[0] >= 92 && q[0] <= 276 && q[1] >= 312 && q[1] <= 344) { G.drag.scrub = true; G.replayT = U.sat((q[0] - 98) / 172) * G.report.time; G.replayPlaying = false; }
+      }
     });
     hudc.addEventListener('pointerup', e => {
       const q = logical(e); AP.UI.hx = q[0]; AP.UI.hy = q[1];
       const d = G.drag; G.drag = null;
       if (!d) return;
       if (G.state === 'flight') { if (d.moved) G.lookHoldT = G.clock; return; }
+      if (d.scrub) return;
       if (Math.hypot(q[0] - d.sx, q[1] - d.sy) < 8) {
         const reg = AP.UI.press(q[0], q[1]);
         if (reg && !reg.disabled) G.onAction(reg.id);
@@ -404,12 +433,17 @@
   }
   function buildScene(dt) {
     const st = G.state, f = G.flight;
-    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, thermals: D.THERMALS || [], livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
+    const scene = { time: G.time, dt, cam: G.cam, viewMode: st === 'flight' || st === 'paused' ? G.viewMode : 'chase', plane: null, weather: { storm: null, precip: 'none', amount: 0 }, rings: [], dropZone: null, dropPod: null, destApId: null, surge: 0, thermals: D.THERMALS || [], skyEvent: null, livery: G.profile && G.profile.livery ? G.profile.livery : 'classic_red' };
     // aurora surge level drives sky/sea/curtain brightness; menus and the recorder use a bright fixed backdrop
     scene.dawn = 0;
     // date-driven season: deep winter / midwinter thaw / spring light (snow, ice floes, aurora gain, town lanterns)
     const seasDate = (G.daily && G.daily.date) || AP.Mission.todayStr();
     scene.seasonCfg = AP.Mission.seasonFor(seasDate); scene.season = scene.seasonCfg.id;
+    // timed night sky event (corona / moonbow / meteor shower / satellite train) for the live flight view & staged flight
+    if ((st === 'flight' || st === 'paused') && G.mission && G.contract && !(G.shotStaged && G.stageKind === 'landing')) {
+      const ske = AP.Mission.skyEventAt ? AP.Mission.skyEventAt(G.mission.time, G.contractIdx, G.contract.par) : null;
+      scene.skyEvent = ske ? ske.def.id : null;
+    }
     // dynamic time-of-night: dusk -> deep night -> pre-dawn rim as the sortie progresses (title/staged flight stay peak night)
     let todP = 0.5, todDusk = 0, todPre = 0;
     if (st === 'flight' || st === 'paused') {
@@ -562,6 +596,10 @@
         if (f && f.onGround) { for (let k = 0; k < 4; k++) f.trails[k].length = 0; }
         if (f) { const rr = f.touchdown; if (rr) { f.pitchIn = 0; f.rollIn = 0; f.yawIn = 0; } }
       }
+    }
+    if (st === 'debrief' && G.report && G.replayPlaying) {
+      G.replayT = Math.min(G.report.time, (G.replayT || 0) + dt * (G.replaySpeed || 1));
+      if (G.replayT >= G.report.time) G.replayPlaying = false;
     }
     updateCamera(dt);
     if (!G.shotStaged && (st === 'flight' || st === 'paused')) updateNavIdent(dt);

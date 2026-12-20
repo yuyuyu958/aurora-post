@@ -299,6 +299,8 @@
       HUD.marker3D(ctx, g, obj, hdg);
     }
     if (M.side && M.side.active && !M.side.done && !f.crashed) HUD.sideMarker(ctx, g, M, f, hdg);
+    const skeH = (AP.Mission.skyEventAt && g.contract && !(g.shotStaged && g.stageKind === 'landing') && !M.free && !M.lesson) ? AP.Mission.skyEventAt(M.time, g.contractIdx, g.contract.par) : null;
+    if (skeH) HUD.skyChip(ctx, g, M, f, skeH);
     // ---------- flight-school checklist, pass stamp & free-flight hint ----------
     if (g.lesson) HUD.lessonPanel(ctx, g, M, f);
     if (M.free && !M.bigMap) {
@@ -711,6 +713,14 @@
     UI.text(ctx, L('morale.label'), x + 12, y + 76, AP.font(700, 8.2), C.teal, 'left');
     UI.bar(ctx, x + 58, y + 70, w - 122, 6, mor / 100, mc, 'rgba(255,255,255,0.09)');
     UI.text(ctx, Math.round(mor) + '%', x + w - 10, y + 76, AP.font(700, 9.2, 'm'), mc, 'right');
+  };
+
+  // Timed night sky event chip: event name, seconds remaining and witness bonus.
+  HUD.skyChip = function (ctx, g, M, f, ske) {
+    const def = ske.def, txt = '✦ ' + AP.D(def.name).toUpperCase() + ' · ' + Math.ceil(ske.remain) + 's · +' + def.bonusPct + '%';
+    const w = UI.tw(ctx, txt, AP.font(700, 10.6)) + 28, x = 640 - w / 2, y = 140 + (M.side && M.side.active && !M.side.done ? 29 : 0), pulse = 0.6 + 0.4 * Math.sin(g.time * 3.4);
+    UI.rrect(ctx, x, y, w, 23, 11); ctx.fillStyle = 'rgba(26,14,44,0.86)'; ctx.fill(); ctx.strokeStyle = 'rgba(190,150,255,' + (0.55 + 0.35 * pulse).toFixed(2) + ')'; ctx.lineWidth = 1.3; ctx.stroke();
+    UI.text(ctx, txt, 640, y + 15.5, AP.font(700, 10.6), '#efe2ff', 'center');
   };
 
   // Distress beacon side objective: pulsing rose SOS diamond at the site + top-centre callout with live distance.

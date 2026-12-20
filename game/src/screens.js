@@ -548,7 +548,8 @@
     D.AIRPORTS.forEach(ap => {
       const ax = wx(ap.x), az = wz(ap.z);
       ctx.save(); ctx.translate(ax, az); ctx.rotate(Math.PI / 4); ctx.fillStyle = 'rgba(8,14,32,0.9)'; ctx.fillRect(-3.4, -3.4, 6.8, 6.8); ctx.strokeStyle = C.cream; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
-      UI.text(ctx, AP.D(ap.name), ax + 8, az + 3.5, FONT(700, 8.8), 'rgba(235,240,250,0.72)', 'left');
+      const trAp = AP.Mission.townRepTier ? AP.Mission.townRepTier(g, ap.id) : { index: 0 };
+      UI.text(ctx, AP.D(ap.name) + (trAp.index > 0 ? ' ' + '★'.repeat(Math.min(3, trAp.index)) : ''), ax + 8, az + 3.5, FONT(700, 8.8), 'rgba(235,240,250,0.72)', 'left');
     });
     // nodes (drawn above routes/labels)
     nodes.forEach(nd => {
@@ -562,6 +563,20 @@
       else UI.text(ctx, '×', nd.x, nd.y + 4.5, FONT(700, 12), 'rgba(160,170,195,0.7)', 'center');
     });
     ctx.restore();
+    // --- harbour town reputation cards: six harbour towns with tier stars, rep bars, pay bonus and maintenance discount ---
+    if (AP.Mission.townRepTier) {
+      const cw = 128, cg = 6, cx0 = mx + 10, cy0 = my + mh - 62;
+      D.AIRPORTS.forEach((ap, ai) => {
+        const tr = AP.Mission.townRepTier(g, ap.id), isSelTown = ap.id === c.to, fx = cx0 + ai * (cw + cg);
+        UI.rrect(ctx, fx, cy0, cw, 52, 8); ctx.fillStyle = 'rgba(6,12,30,0.88)'; ctx.fill(); ctx.strokeStyle = isSelTown ? C.amberHi : tr.index >= 3 ? 'rgba(77,240,207,0.55)' : 'rgba(255,255,255,0.12)'; ctx.lineWidth = isSelTown ? 1.7 : 1; ctx.stroke();
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(ap.town || ap.name), cw - 52, FONT(700, 9.8)), fx + 8, cy0 + 14, FONT(700, 9.8), isSelTown ? C.amberHi : C.cream, 'left');
+        UI.text(ctx, tr.index > 0 ? '★'.repeat(Math.min(3, tr.index)) : '·', fx + cw - 8, cy0 + 14, FONT(700, 8.4), tr.index >= 3 ? C.teal : tr.index > 0 ? C.amberHi : C.dim, 'right');
+        UI.text(ctx, UI.ellipsis(ctx, AP.D(tr.def.name), 66, FONT(700, 8.6)), fx + 8, cy0 + 27, FONT(700, 8.6), tr.index >= 2 ? C.teal : tr.index === 1 ? C.amberHi : C.dim, 'left');
+        UI.text(ctx, tr.pts + 'p', fx + cw - 8, cy0 + 27, FONT(700, 8.2, 'm'), C.cream, 'right');
+        UI.bar(ctx, fx + 8, cy0 + 31, cw - 16, 5, tr.prog, tr.index >= 3 ? C.teal : C.amber);
+        UI.text(ctx, tr.def.bonusPct > 0 ? L('rep.bonus', { p: tr.def.bonusPct, d: tr.def.maintDisc }) : L('rep.none'), fx + 8, cy0 + 46, FONT(700, 7.5), tr.def.bonusPct > 0 ? C.teal : C.dim, 'left');
+      });
+    }
     // --- right-hand brief panel ---
     const ix = 912, iy = 102, iw = 292;
     UI.panel(ctx, ix, iy, iw, 494, { r: 12 });
@@ -696,6 +711,20 @@
     UI.text(ctx, L('hg.wear') + ': ' + wearL + '%', 154, 554, FONT(700, 11), wearL > 50 ? C.red : C.amberHi, 'left');
     UI.bar(ctx, 300, 547, 180, 8, wearL / 100, wearL > 50 ? C.red : C.amberHi);
     UI.text(ctx, L('hud.dmg') + ' ' + dmgL + '%', 492, 554, FONT(700, 10), dmgL > 0 ? C.red : C.dim, 'right');
+    // compact harbour town reputation cards (six towns: tier stars, progress bar, bonus %, points)
+    if (AP.Mission.townRepTier) {
+      const twid = 51, tgap = 4, ty0 = 561;
+      D.AIRPORTS.forEach((ap, ai) => {
+        const tr = AP.Mission.townRepTier(g, ap.id), tx0 = 154 + ai * (twid + tgap);
+        UI.rrect(ctx, tx0, ty0, twid, 29, 5); ctx.fillStyle = 'rgba(10,18,44,0.78)'; ctx.fill(); ctx.strokeStyle = tr.index >= 3 ? 'rgba(77,240,207,0.6)' : tr.index > 0 ? 'rgba(255,179,71,0.42)' : 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1; ctx.stroke();
+        const nm = AP.lang === 'zh' ? AP.D(ap.name).slice(0, 2) : ap.id.slice(0, 3).toUpperCase();
+        UI.text(ctx, nm, tx0 + 4, ty0 + 10.5, FONT(700, 7.1), tr.index >= 2 ? C.teal : tr.index === 1 ? C.amberHi : C.dim, 'left');
+        UI.text(ctx, tr.index > 0 ? '★'.repeat(Math.min(2, tr.index)) : '·', tx0 + twid - 4, ty0 + 10.5, FONT(700, 6.2), C.amberHi, 'right');
+        UI.bar(ctx, tx0 + 4, ty0 + 14, twid - 8, 4, tr.prog, tr.index >= 3 ? C.teal : C.amber);
+        UI.text(ctx, tr.def.bonusPct > 0 ? '+' + tr.def.bonusPct + '%' : '0', tx0 + 4, ty0 + 25.5, FONT(700, 6.4), tr.def.bonusPct > 0 ? C.cream : C.dim, 'left');
+        UI.text(ctx, tr.pts + 'p', tx0 + twid - 4, ty0 + 25.5, FONT(700, 6.4, 'm'), C.dim, 'right');
+      });
+    }
     // right: lifetime tiles (4x2)
     const tiles = [
       [L('st.flights'), String(st.flights)], [L('st.landings'), String(st.landings)], [L('lb.gates'), String(st.gates || 0)], [L('lb.drops'), String(st.drops || 0)],
@@ -854,9 +883,9 @@
       ctx.strokeStyle = hit ? C.teal : C.red; ctx.lineWidth = 2; ctx.stroke();
       if (it.type === 'drop') UI.text(ctx, '★', px, py - 8, FONT(700, 12), C.amberHi, 'center');
     });
-    // animated replay: bright re-traced line, moving plane dot and ticked gate rings up to the replay head (0.6 s sweep)
+    // replay trace: bright re-traced line, moving plane dot and ticked gate rings up to the replay head time
     {
-      const rp = replayT === undefined ? 1 : U.sat(replayT / 0.6), tot = sm.length ? (sm[sm.length - 1].t || 1) : 1, headT = tot * rp;
+      const tot = sm.length ? (sm[sm.length - 1].t || 1) : 1, headT = replayT === undefined ? tot : U.clamp(replayT, 0, tot);
       for (let i = 1; i < sm.length; i++) {
         if (sm[i - 1].t > headT) break;
         const a = sm[i - 1], b = sm[i], p1 = toPx(a.x, a.z), p2 = toPx(b.x, b.z);
@@ -884,7 +913,7 @@
     ctx.restore();
     UI.rrect(ctx, x, y, w, h, 7); ctx.strokeStyle = 'rgba(255,179,71,0.35)'; ctx.lineWidth = 1.2; ctx.stroke();
   }
-  function drawGraph(ctx, report, x, y, w, h) {
+  function drawGraph(ctx, report, x, y, w, h, replayT) {
     const sm = report.samples; if (!sm.length) return;
     const gx = x + 46, gy = y + 20, gw = w - 78, gh = h - 52, T_ = report.time;
     const maxAlt = Math.max(600, Math.ceil(Math.max.apply(null, sm.map(s => s.altFt)) / 200) * 200);
@@ -911,10 +940,19 @@
       const tx = gx + gw, ty = gy + gh * (1 - Math.min(1, (report.destAp ? report.destAp.elev * 3.28 + 12 : 20) / maxAlt));
       ctx.beginPath(); ctx.arc(tx, ty, 4, 0, 6.2832); ctx.fillStyle = '#fff4e0'; ctx.fill();
     }
+    // replay playhead cursor across the altitude & speed graph
+    if (replayT !== undefined && sm.length) {
+      const hT = U.clamp(replayT, 0, T_), hx = gx + gw * U.sat(hT / T_);
+      let i = 1; while (i < sm.length - 1 && sm[i].t < hT) i++;
+      const a = sm[i - 1], b = sm[i], k = U.clamp((hT - a.t) / Math.max(0.001, b.t - a.t), 0, 1), altNow = U.lerp(a.altFt, b.altFt, k), spdNow = U.lerp(a.spdKt, b.spdKt, k);
+      ctx.strokeStyle = 'rgba(255,244,224,0.6)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(hx, gy); ctx.lineTo(hx, gy + gh); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(hx, gy + gh * (1 - U.sat(altNow / maxAlt)), 4.4, 0, 6.2832); ctx.fillStyle = '#fff4e0'; ctx.fill(); ctx.strokeStyle = C.amber; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.beginPath(); ctx.arc(hx, gy + gh * (1 - U.clamp(spdNow, 0, maxSpd) / maxSpd), 3.6, 0, 6.2832); ctx.fillStyle = C.amberHi; ctx.fill();
+    }
   }
   S.drawDebrief = function (ctx, g) {
     const r = g.report; if (!r) return;
-    const c = r.c, t = g.time, p = g.profile;
+    const c = r.c, t = g.time, p = g.profile, rpt = g.replayT === undefined ? r.time : U.clamp(g.replayT, 0, r.time);
     // veil: deep indigo with a hint of live aurora behind
     const vg = ctx.createLinearGradient(0, 0, 0, 720); vg.addColorStop(0, 'rgba(5,8,25,0.26)'); vg.addColorStop(0.5, 'rgba(5,8,25,0.46)'); vg.addColorStop(1, 'rgba(4,6,20,0.68)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, 1280, 720);
@@ -932,12 +970,29 @@
     UI.text(ctx, L('db.route'), 42, 96, FONT(700, 13), C.amber, 'left');
     const pbTxt = r.pb && r.pb.delta !== undefined ? '  ·  PB ' + (r.pb.delta <= 0 ? '−' : '+') + Math.abs(r.pb.delta).toFixed(1) + 's' : '';
     UI.text(ctx, (r.cleanGates ? L('db.cleanFlight') : L('hg.selected')) + pbTxt, 438, 96, FONT(700, 10.5), pbTxt && r.pb.delta <= 0 ? C.teal : r.cleanGates ? C.teal : C.dim, 'right');
-    drawRouteMap(ctx, r, 40, 106, 400, 234, g.debriefT === undefined ? 9 : g.debriefT);
+    const copiedNow = g.copyStatus === 'copied' && (g.clock || 0) < (g.copyUntil || 0);
+    const copyTxt = copiedNow ? L('db.copied') : (g.copyStatus === 'failed' && (g.clock || 0) < (g.copyUntil || 0) ? L('db.copyFail') : L('db.copySummary'));
+    UI.button(ctx, 'copy:summary', 150, 80, 126, 21, copyTxt, { fs: 9.2, r: 5 });
+    drawRouteMap(ctx, r, 40, 106, 400, 204, rpt);
     if (r.daily) {
       ctx.save(); ctx.translate(118, 132); ctx.rotate(-0.07);
       UI.rrect(ctx, -64, -17, 128, 34, 7); ctx.fillStyle = 'rgba(52,32,8,0.82)'; ctx.fill(); ctx.strokeStyle = C.amberHi; ctx.lineWidth = 2; ctx.stroke();
       UI.rrect(ctx, -59, -12, 118, 24, 5); ctx.strokeStyle = 'rgba(255,179,71,0.55)'; ctx.lineWidth = 1; ctx.stroke();
       UI.text(ctx, '★ ' + L('db.daily') + ' ★', 0, 3, FONT(700, 10.5), C.amberHi, 'center'); ctx.restore();
+    }
+    // flight-recorder replay transport: play / pause, scrub track, time readout and speed cycle (Space toggles, drag scrubs)
+    {
+      const bx = 40, by = 314, bh = 28, trkX = 98, trkW = 172, trkY = 324;
+      UI.rrect(ctx, bx, by, 400, bh, 8); ctx.fillStyle = 'rgba(6,10,28,0.9)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,179,71,0.42)'; ctx.lineWidth = 1.1; ctx.stroke();
+      UI.button(ctx, 'replay:play', bx + 6, by + 4, 38, 20, g.replayPlaying ? '❚❚' : '▶', { fs: 10.2, r: 5 });
+      UI.rrect(ctx, trkX, trkY, trkW, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
+      const rprog = U.sat(rpt / Math.max(1, r.time));
+      UI.rrect(ctx, trkX, trkY, Math.max(5, trkW * rprog), 6, 3); ctx.fillStyle = C.teal; ctx.fill();
+      ctx.beginPath(); ctx.arc(trkX + trkW * rprog, trkY + 3, 5.2, 0, 6.2832); ctx.fillStyle = '#fff4e0'; ctx.fill(); ctx.strokeStyle = C.amber; ctx.lineWidth = 1.5; ctx.stroke();
+      UI.hot.push({ id: 'replay:scrub', x: trkX - 5, y: by + 2, w: trkW + 10, h: bh - 4 });
+      UI.text(ctx, U.fmtTime(rpt) + '/' + U.fmtTime(r.time), trkX + trkW + 6, by + 17.5, FONT(700, 8.1, 'm'), C.cream, 'left');
+      UI.button(ctx, 'replay:speed', 356, by + 4, 38, 20, (g.replaySpeed || 1) + '×', { fs: 10, r: 5 });
+      UI.spaced(ctx, L('db.replay'), 401, by + 17.2, FONT(700, 7.4), C.dim, 0.6, 'left');
     }
     // map legend
     const ly = 362;
@@ -954,7 +1009,7 @@
     UI.text(ctx, L('db.alt'), 314, 410, FONT(700, 9.5), C.teal, 'left');
     ctx.strokeStyle = C.amber; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(374, 406); ctx.lineTo(392, 406); ctx.stroke();
     UI.text(ctx, L('db.spd'), 396, 410, FONT(700, 9.5), C.amber, 'left');
-    drawGraph(ctx, r, 32, 416, 418, 172);
+    drawGraph(ctx, r, 32, 416, 418, 172, rpt);
     // ---- col 2: landing grade + events ----
     UI.panel(ctx, 468, 72, 370, 332, { r: 11, stroke: r.crashed ? 'rgba(255,91,91,0.6)' : 'rgba(255,179,71,0.42)' });
     const td = r.td;

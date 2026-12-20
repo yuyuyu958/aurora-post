@@ -1025,6 +1025,44 @@ void main(){ vec4 t = texture2D(uTex, vUV); float f = mix(1.0, vFade, uFogMix); 
         for (let j = 0; j < 4; j++) sp('soft', p.x + (j - 1.5) * 1.6, gy + 1.6 + k * 3.2, p.z + ((j % 2) ? 1 : -1) * 1.2, 3.2 + k * 5.5, 0.92, 0.94, 1.0, (1 - k) * 0.42, 0);
       }
     }
+    // ---- night sky events: meteor shower, aurora corona overhead, moonbow, satellite train ----
+    if (scene.skyEvent && cam.fwd && cam.right && cam.up) {
+      const Dd = 430, c0 = [eye[0] + cam.fwd[0] * Dd, eye[1] + cam.fwd[1] * Dd, eye[2] + cam.fwd[2] * Dd];
+      const pt = (sx, sy) => [c0[0] + cam.right[0] * sx + cam.up[0] * sy, c0[1] + cam.right[1] * sx + cam.up[1] * sy, c0[2] + cam.right[2] * sx + cam.up[2] * sy];
+      if (scene.skyEvent === 'meteor') {
+        for (let i = 0; i < 12; i++) {
+          const cyc = 2.8 + (i % 3) * 0.65, p = (((t * 0.62 + i * 0.39) % cyc) + cyc) % cyc / cyc;
+          if (p > 0.72) continue; const q = p / 0.72, sx0 = -180 + ((i * 53) % 360), sy0 = 22 + ((i * 31) % 104) - q * 42, len = 48 + (i % 4) * 16;
+          for (let k = 0; k < 5; k++) {
+            const kq = k / 4, pos = pt(sx0 - len * kq * 0.85 - q * 58, sy0 + len * kq * 0.32 - q * 18), a = (1 - kq) * (1 - q * 0.5);
+            sp('soft', pos[0], pos[1], pos[2], 10 + (1 - kq) * 18, 0.86, 0.94, 1.0, 0.55 * a, 0);
+            sp('glow', pos[0], pos[1], pos[2], 6 + (1 - kq) * 9, 1.0, 0.94, 0.8, 0.86 * a, 0);
+          }
+        }
+      } else if (scene.skyEvent === 'corona') {
+        const cz = pt(0, 175);
+        sp('soft', cz[0], cz[1], cz[2], 240, 0.34, 0.92, 0.82, 0.20 + 0.06 * Math.sin(t * 1.3), 0);
+        sp('glow', cz[0], cz[1], cz[2], 46, 0.72, 1.0, 0.86, 0.55, 0);
+        for (let k = 0; k < 16; k++) {
+          const an = k / 16 * 6.2832 + t * 0.06, rr = 66 + 44 * ((k % 3) / 2) + 14 * Math.sin(t * 0.9 + k), pos = pt(Math.cos(an) * rr * 1.55, 175 + Math.sin(an) * rr * 0.62);
+          sp('soft', pos[0], pos[1], pos[2], 70 + 30 * (k % 2), k % 3 ? 0.32 : 0.62, 0.92, k % 3 ? 0.82 : 0.74, 0.115 + 0.04 * Math.sin(t * 1.2 + k), 0);
+          sp('glow', pos[0], pos[1], pos[2], 26, 0.86, 1.0, 0.84, 0.28, 0);
+        }
+      } else if (scene.skyEvent === 'moonbow') {
+        for (let k = 0; k < 22; k++) {
+          const an = Math.PI * (0.14 + 0.72 * k / 21), rr = 205, sx = Math.cos(an + Math.PI) * rr * 1.5, sy = 150 - Math.sin(an) * rr * 0.9 + 40;
+          const col = k % 3 === 0 ? [0.62, 0.72, 1.0] : k % 3 === 1 ? [0.55, 0.95, 0.86] : [0.88, 0.72, 1.0], pos = pt(sx, sy);
+          sp('soft', pos[0], pos[1], pos[2], 64, col[0], col[1], col[2], 0.10 + 0.035 * Math.sin(t * 1.1 + k), 0);
+          sp('glow', pos[0], pos[1], pos[2], 20, col[0], col[1], col[2], 0.24, 0);
+        }
+      } else if (scene.skyEvent === 'sats') {
+        const head = ((t * 0.16) % 1.6) - 0.3;
+        for (let k = 0; k < 14; k++) {
+          const pos = pt(-150 + (head - k * 0.045) * 330, 150 + Math.sin(k * 0.7) * 4), bl = 0.7 + 0.3 * Math.sin(t * 5 + k);
+          sp('glow', pos[0], pos[1], pos[2], 12, 0.86, 0.94, 1.0, 0.95 * bl, 0); sp('soft', pos[0], pos[1], pos[2], 30, 0.7, 0.86, 1.0, 0.22 * bl, 0);
+        }
+      }
+    }
     // ---- precipitation around the camera: snow flakes or rain streaks ----
     const precip = W.precip || 'none', amt = W.amount === undefined ? 0 : W.amount, ctr = pl || { x: eye[0], y: eye[1], z: eye[2] };
     const seasonSnow = scene.seasonCfg ? scene.seasonCfg.snow : 1;
